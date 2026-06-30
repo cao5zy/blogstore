@@ -1,0 +1,43 @@
+# Rust build artifacts
+/target
+
+# Local development data
+/data
+*.db
+*.db-wal
+*.db-shm
+
+# Version control
+.git/
+.gitignore
+
+# Editor / IDE
+.obsidian/
+.vscode/
+.idea/
+
+# Local config (contains secrets, use env vars in production)
+blogstore.toml
+
+# Docker files (not needed in image)
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Documentation (not needed at runtime)
+docs/
+README.md
+LICENSE
+TODO.md
+AGENTS.md
+hello.md
+
+# AI tooling config
+opencode.json
+.opencode/
+
+# Scripts (not needed in image)
+scripts/
+
+# Template config
+blogstore.example.toml

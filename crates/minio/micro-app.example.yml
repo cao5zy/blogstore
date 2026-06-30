@@ -1,0 +1,5 @@
+routes: []
+container_name: "blogstore-minio"
+container_port: 9000
+app_type: "internal"
+description: "MinIO S3-compatible object storage for BlogStore"

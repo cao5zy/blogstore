@@ -1,0 +1,55 @@
+# ── rsync exclude patterns for BlogStore deployment ─────────────
+# Used by: rsync --exclude-from=.rsyncignore
+# Syntax: one pattern per line, `#` is comment
+#
+# Rules:
+#   /dir/    — exclude root-level directory
+#   *.ext    — exclude files by extension anywhere
+#   dir/     — exclude directory named "dir" at any depth
+#   /file    — exclude root-level file
+# ──────────────────────────────────────────────────────────────────
+
+# Rust build artifacts
+/target/
+
+# Local development data
+/data/
+*.db
+*.db-wal
+*.db-shm
+
+# Version control
+.git/
+.gitignore
+
+# Editor / IDE
+.obsidian/
+.vscode/
+.idea/
+
+# Local config (contains secrets)
+blogstore.toml
+micro-app.yml
+micro-app.volumes.yml
+
+# Root-level Docker files (rebuild on remote; micro-app Dockerfiles ARE synced)
+/Dockerfile
+/docker-compose.yml
+.dockerignore
+.rsyncignore
+.env
+
+# AI tooling
+opencode.json
+.opencode/
+
+# Shell scripts
+scripts/
+
+# Docs & meta
+docs/
+README.md
+LICENSE
+TODO.md
+AGENTS.md
+hello.md

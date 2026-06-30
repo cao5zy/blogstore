@@ -1,0 +1,9 @@
+volumes:
+  - source: "/home/ubuntu/data/blogstore-minio-data"
+    target: "/data"
+    permissions:
+      uid: 1000
+      gid: 1000
+
+# MinIO container runs as UID 1000 (matches the official image default)
+run_as_user: "1000:1000"

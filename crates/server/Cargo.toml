@@ -1,0 +1,35 @@
+[package]
+name = "blogstore-server"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "BlogStore HTTP server — Axum-based SSR blog engine"
+
+[dependencies]
+blogstore-core = { path = "../core" }
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["set-header"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dumbo_config = "0.3.4"
+rust-embed = "8"
+mime_guess = "2"
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+moka = { version = "0.12", features = ["future"] }
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+anyhow = "1"
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "chrono"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", features = ["json"] }
+serde_json = "1"
+base64 = "0.22"
+toml = "0.8"
+async-trait = "0.1"

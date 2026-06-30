@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Tag: {{ tag_name }} - {{ base.site_name }}{% endblock %}
+
+{% block meta %}
+<meta name="description" content="Posts tagged with '{{ tag_name }}'">
+<meta property="og:title" content="Tag: {{ tag_name }}">
+<meta property="og:type" content="website">
+{% endblock %}
+
+{% block content %}
+<h1 class="page-title">Tag: {{ tag_name }}</h1>
+
+<div class="post-list">
+    {% for post in posts %}
+    <article class="post-preview">
+        <h2 class="post-title">
+            <a href="{{ base.base_url }}/posts/{{ post.slug }}">{{ post.title }}</a>
+        </h2>
+        <div class="post-meta">
+            <time datetime="{{ post.created_at }}">{{ post.created_at }}</time>
+        </div>
+        {% if post.excerpt %}
+        <p class="post-excerpt">{{ post.excerpt }}</p>
+        {% endif %}
+    </article>
+    {% else %}
+    <p class="empty-state">No posts with this tag.</p>
+    {% endfor %}
+</div>
+
+{% if total_pages > 1 %}
+<nav class="pagination">
+    {% if has_prev %}
+    <a href="{{ base.base_url }}/tags/{{ tag_name | lower }}?page={{ page - 1 }}" class="prev">&larr; Previous</a>
+    {% endif %}
+    <span class="page-info">Page {{ page }} of {{ total_pages }}</span>
+    {% if has_next %}
+    <a href="{{ base.base_url }}/tags/{{ tag_name | lower }}?page={{ page + 1 }}" class="next">Next &rarr;</a>
+    {% endif %}
+</nav>
+{% endif %}
+{% endblock %}
