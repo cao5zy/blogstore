@@ -53,11 +53,9 @@ The `upload` command is the primary content ingestion path:
 
 CLI config is loaded with this priority (highest wins):
 
-1. Environment variables with `BLOGSTORE_CLI_` prefix (e.g., `BLOGSTORE_CLI_SERVER_API_URL`).
-2. Environment variables with `BLOGSTORE_` prefix (e.g., `BLOGSTORE_SERVER_API_URL`, `BLOGSTORE_AUTH_API_KEY`).
-3. Local `blogstore.toml` in current directory.
-4. Global config at `~/.config/blogstore/config.toml`.
-5. Defaults: `http://localhost:8080` for API URL, empty API key.
+1. Local `blogstore.toml` in current directory.
+2. Global config at `~/.config/blogstore/config.toml`.
+3. Defaults: `http://localhost:8080` for API URL, empty API key.
 
 ### HTTP Client
 

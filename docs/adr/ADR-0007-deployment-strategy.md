@@ -50,7 +50,7 @@ Two services:
 
 Configuration is loaded in this priority order:
 
-1. Environment variables with `BLOGSTORE_*` prefix (e.g., `BLOGSTORE_SERVER_PORT=9090`).
+1. Environment variables with `BLOGSTORE__` prefix (e.g., `BLOGSTORE__SERVER__PORT=9090`).
 2. Local `blogstore.toml` file in the working directory.
 3. Default values for all settings.
 

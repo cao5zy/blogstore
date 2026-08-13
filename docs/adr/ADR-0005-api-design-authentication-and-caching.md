@@ -40,7 +40,7 @@ Two route groups:
 
 ### Authentication: Bearer Token with SHA-256 Hashing
 
-- Single API key configured via `auth.api_key` in config or `BLOGSTORE_AUTH_API_KEY` env var.
+- Single API key configured via `auth.api_key` in config or `BLOGSTORE__AUTH__API_KEY` env var.
 - On startup, the key is hashed with SHA-256 and stored in both:
   - In-memory `api_key_hash` field in AppState.
   - `api_keys` database table (via `seed_api_key`).

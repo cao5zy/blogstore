@@ -114,7 +114,7 @@ micro_proxy start
 
 - `micro-app.yml` routes `["/blog-store"]` ↔ `.env` `BASE_URL=/blog-store` ↔ server `nest(base_url)`
 - `volume target /data` ↔ `Dockerfile` `WORKDIR /data` ↔ `.env` `DATABASE_PATH=/data/blogstore.db`
-- `container_name: blogstore-minio` ↔ `.env` `BLOGSTORE_MINIO_ENDPOINT=http://blogstore-minio:9000`
+- `container_name: blogstore-minio` ↔ `.env` `BLOGSTORE__MINIO__ENDPOINT=http://blogstore-minio:9000`
 - `setup.sh` 通过 `../..` 推导 workspace 根目录，将 `Cargo.toml`/`Cargo.lock` + `core` crate 复制到 `.docker/`，patch workspace members（去 `crates/` 前缀，移除 `cli`）。Dockerfile 中 fabricate 最小化 `cli` stub 使 Cargo 能解析 workspace
 
 ### 添加新依赖

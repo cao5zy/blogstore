@@ -1,12 +1,12 @@
 # BlogStore Server Configuration
 #
 # This file can be placed as blogstore.toml in the working directory
-# or configured via environment variables (BLOGSTORE_* prefix).
+# or configured via environment variables (BLOGSTORE__SECTION__KEY pattern).
 #
 # Environment variable example:
-#   BLOGSTORE_SERVER_PORT=9090
-#   BLOGSTORE_MINIO_ENDPOINT=http://minio:9000
-#   BLOGSTORE_AUTH_API_KEY=sk-my-secret-key
+#   BLOGSTORE__SERVER__PORT=9090
+#   BLOGSTORE__MINIO__ENDPOINT=http://minio:9000
+#   BLOGSTORE__AUTH__API_KEY=sk-my-secret-key
 #
 # Env vars take precedence over the config file.
 

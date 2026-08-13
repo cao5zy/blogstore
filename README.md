@@ -114,25 +114,28 @@ After starting the server, the following pages are available to readers.
 
 ### API Endpoints
 
+The `/api` prefix is fixed (hardcoded in the server). If `base_url` is configured (e.g. `/blog`), all routes — including the API — are nested under it, so the API is served at `{base_url}/api/...` (e.g. `POST /blog/api/posts`). The paths below are relative to the `/api` prefix. Static assets are not part of the API.
+
 Public (no auth required):
 
 | Endpoint | Description |
 |---|---|
-| `GET /api/files/{file_id}` | Download an uploaded file (images, etc.) |
-| `GET /static/{*path}` | Static assets (CSS) |
+| `GET /files/{file_id}` | Download an uploaded file (images, etc.) |
 
 Protected (requires `Authorization: Bearer <api_key>`):
 
 | Endpoint | Description |
 |---|---|
-| `POST /api/posts` | Create a new post |
-| `GET /api/posts` | List posts (JSON, paginated) |
-| `GET /api/posts/{slug}` | Get post details (JSON) |
-| `PUT /api/posts/{slug}` | Update a post |
-| `DELETE /api/posts/{slug}` | Delete a post |
-| `PATCH /api/posts/{slug}/publish` | Publish/unpublish a post |
-| `POST /api/files` | Upload a file (base64) |
-| `DELETE /api/files/{file_id}` | Delete an uploaded file |
+| `POST /posts` | Create a new post |
+| `GET /posts` | List posts (JSON, paginated) |
+| `GET /posts/{slug}` | Get post details (JSON) |
+| `PUT /posts/{slug}` | Update a post |
+| `DELETE /posts/{slug}` | Delete a post |
+| `PATCH /posts/{slug}/publish` | Publish/unpublish a post |
+| `POST /files` | Upload a file (base64) |
+| `DELETE /files/{file_id}` | Delete an uploaded file |
+
+Static assets (CSS) are served at `GET /static/{*path}` — outside the `/api` prefix.
 
 Full request/response examples in [API Reference](#api-reference) below.
 
@@ -181,31 +184,31 @@ ttl_seconds = 3600
 
 ### Environment Variables
 
-Every config field can be set via environment variables with the pattern `BLOGSTORE_SECTION_KEY`:
+Every config field can be set via environment variables with the pattern `BLOGSTORE__SECTION__KEY` (double underscore between section and key):
 
 | Variable | Overrides |
 |----------|-----------|
-| `BLOGSTORE_SERVER_HOST` | `server.host` |
-| `BLOGSTORE_SERVER_PORT` | `server.port` |
-| `BLOGSTORE_SERVER_BASE_URL` | `server.base_url` |
-| `BLOGSTORE_DATABASE_PATH` | `database.path` |
-| `BLOGSTORE_SITE_NAME` | `site.name` |
-| `BLOGSTORE_SITE_DESCRIPTION` | `site.description` |
-| `BLOGSTORE_MINIO_ENDPOINT` | `minio.endpoint` |
-| `BLOGSTORE_MINIO_BUCKET` | `minio.bucket` |
-| `BLOGSTORE_MINIO_ACCESS_KEY` | `minio.access_key` |
-| `BLOGSTORE_MINIO_SECRET_KEY` | `minio.secret_key` |
-| `BLOGSTORE_MINIO_REGION` | `minio.region` |
-| `BLOGSTORE_AUTH_API_KEY` | `auth.api_key` |
-| `BLOGSTORE_CACHE_MAX_CAPACITY` | `cache.max_capacity` |
-| `BLOGSTORE_CACHE_TTL_SECONDS` | `cache.ttl_seconds` |
+| `BLOGSTORE__SERVER__HOST` | `server.host` |
+| `BLOGSTORE__SERVER__PORT` | `server.port` |
+| `BLOGSTORE__SERVER__BASE_URL` | `server.base_url` |
+| `BLOGSTORE__DATABASE__PATH` | `database.path` |
+| `BLOGSTORE__SITE__NAME` | `site.name` |
+| `BLOGSTORE__SITE__DESCRIPTION` | `site.description` |
+| `BLOGSTORE__MINIO__ENDPOINT` | `minio.endpoint` |
+| `BLOGSTORE__MINIO__BUCKET` | `minio.bucket` |
+| `BLOGSTORE__MINIO__ACCESS_KEY` | `minio.access_key` |
+| `BLOGSTORE__MINIO__SECRET_KEY` | `minio.secret_key` |
+| `BLOGSTORE__MINIO__REGION` | `minio.region` |
+| `BLOGSTORE__AUTH__API_KEY` | `auth.api_key` |
+| `BLOGSTORE__CACHE__MAX_CAPACITY` | `cache.max_capacity` |
+| `BLOGSTORE__CACHE__TTL_SECONDS` | `cache.ttl_seconds` |
 
 Example:
 
 ```bash
-export BLOGSTORE_AUTH_API_KEY="sk-my-secret"
-export BLOGSTORE_SITE_NAME="My Tech Blog"
-export BLOGSTORE_MINIO_ENDPOINT="http://minio:9000"
+export BLOGSTORE__AUTH__API_KEY="sk-my-secret"
+export BLOGSTORE__SITE__NAME="My Tech Blog"
+export BLOGSTORE__MINIO__ENDPOINT="http://minio:9000"
 blogstore-server
 ```
 
@@ -213,11 +216,9 @@ blogstore-server
 
 The CLI loads config from these sources (highest priority first):
 
-1. `BLOGSTORE_CLI_SERVER_API_URL` and `BLOGSTORE_CLI_SERVER_API_KEY` env vars
-2. `BLOGSTORE_SERVER_API_URL` and `BLOGSTORE_AUTH_API_KEY` env vars
-3. `blogstore.toml` in the current directory
-4. `~/.config/blogstore/config.toml`
-5. Default: `http://localhost:8080` with empty key
+1. `blogstore.toml` in the current directory
+2. `~/.config/blogstore/config.toml`
+3. Default: `http://localhost:8080` with empty key
 
 ```bash
 # Store API key globally (once)
@@ -227,13 +228,6 @@ cat > ~/.config/blogstore/config.toml << 'EOF'
 api_url = "https://your-blog.example.com"
 api_key = "sk-your-secret-key"
 EOF
-```
-
-Or use environment variables per session:
-
-```bash
-export BLOGSTORE_AUTH_API_KEY="sk-your-secret-key"
-blogstore-cli list
 ```
 
 ---
@@ -386,9 +380,11 @@ blogstore-cli config
 
 All API endpoints return JSON. Protected endpoints require `Authorization: Bearer <api_key>` header.
 
+All endpoints are under the fixed `/api` prefix; the headings below show paths relative to it (e.g. `POST /posts` → `POST /api/posts`). When `base_url` is set, the API is additionally nested under it (e.g. with `base_url = "/blog"`: `POST /blog/api/posts`).
+
 ### Posts
 
-#### `POST /api/posts` — Create post
+#### `POST /posts` — Create post
 
 ```json
 {
@@ -411,7 +407,7 @@ Response `201 Created`:
 }
 ```
 
-#### `GET /api/posts` — List posts
+#### `GET /posts` — List posts
 
 Query params: `?status=published&page=1&per_page=20`
 
@@ -433,7 +429,7 @@ Response `200 OK`:
 }
 ```
 
-#### `GET /api/posts/{slug}` — Get post
+#### `GET /posts/{slug}` — Get post
 
 Response `200 OK`:
 ```json
@@ -450,7 +446,7 @@ Response `200 OK`:
 }
 ```
 
-#### `PUT /api/posts/{slug}` — Update post
+#### `PUT /posts/{slug}` — Update post
 
 ```json
 {
@@ -461,11 +457,11 @@ Response `200 OK`:
 }
 ```
 
-#### `DELETE /api/posts/{slug}` — Delete post
+#### `DELETE /posts/{slug}` — Delete post
 
 Response: `{"deleted": true}`
 
-#### `PATCH /api/posts/{slug}/publish` — Toggle publish
+#### `PATCH /posts/{slug}/publish` — Toggle publish
 
 ```json
 { "publish": true }
@@ -475,7 +471,7 @@ Response: `{"slug": "my-post", "status": "published"}`
 
 ### Files
 
-#### `POST /api/files` — Upload file
+#### `POST /files` — Upload file
 
 ```json
 {
@@ -495,7 +491,7 @@ Response `201 Created`:
 }
 ```
 
-#### `DELETE /api/files/{file_id}` — Delete file
+#### `DELETE /files/{file_id}` — Delete file
 
 Response: `{"deleted": true}`
 
