@@ -121,13 +121,14 @@ Public (no auth required):
 | Endpoint | Description |
 |---|---|
 | `GET /files/{file_id}` | Download an uploaded file (images, etc.) |
+| `GET /posts` | List posts (JSON, paginated) — published posts only, when `public_list = true` |
 
 Protected (requires `Authorization: Bearer <api_key>`):
 
 | Endpoint | Description |
 |---|---|
 | `POST /posts` | Create a new post |
-| `GET /posts` | List posts (JSON, paginated) |
+| `GET /posts` | List posts (JSON, paginated) — when `public_list = false` (default) |
 | `GET /posts/{slug}` | Get post details (JSON) |
 | `PUT /posts/{slug}` | Update a post |
 | `DELETE /posts/{slug}` | Delete a post |
@@ -174,6 +175,8 @@ region = "us-east-1"
 [auth]
 # REQUIRED for write operations. Generate a strong random key.
 api_key = "change-me-to-a-secret-key"
+# Allow unauthenticated GET /api/posts (always returns published posts only)
+public_list = false
 
 [cache]
 # Number of HTML pages to cache in memory
@@ -200,6 +203,7 @@ Every config field can be set via environment variables with the pattern `BLOGST
 | `BLOGSTORE__MINIO__SECRET_KEY` | `minio.secret_key` |
 | `BLOGSTORE__MINIO__REGION` | `minio.region` |
 | `BLOGSTORE__AUTH__API_KEY` | `auth.api_key` |
+| `BLOGSTORE__AUTH__PUBLIC_LIST` | `auth.public_list` |
 | `BLOGSTORE__CACHE__MAX_CAPACITY` | `cache.max_capacity` |
 | `BLOGSTORE__CACHE__TTL_SECONDS` | `cache.ttl_seconds` |
 

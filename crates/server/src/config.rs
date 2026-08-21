@@ -94,11 +94,13 @@ impl Default for MinioConfig {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct AuthConfig {
     pub api_key: Option<String>,
+    #[serde(default)]
+    pub public_list: bool,
 }
 
 impl Default for AuthConfig {
     fn default() -> Self {
-        Self { api_key: None }
+        Self { api_key: None, public_list: false }
     }
 }
 

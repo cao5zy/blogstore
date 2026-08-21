@@ -95,6 +95,7 @@ async fn main() -> anyhow::Result<()> {
         site_name: config.site.name,
         site_description: config.site.description,
         api_key_hash,
+        public_list: config.auth.public_list,
     });
 
     let app = blogstore_server::create_app(state);

@@ -242,7 +242,12 @@ pub async fn list_posts_handler(
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let page = params.page.unwrap_or(1).max(1);
     let per_page = params.per_page.unwrap_or(20).min(100);
-    let status = params.status.as_deref().unwrap_or("published");
+    let status = if state.public_list {
+        // Public access: never expose drafts, ignore any `status` query param
+        "published"
+    } else {
+        params.status.as_deref().unwrap_or("published")
+    };
 
     let result = db::list_posts(&state.db, status, page, per_page).await.map_err(|e| {
         (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))

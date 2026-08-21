@@ -99,6 +99,7 @@ pub async fn setup() -> (Router, TestContext) {
         site_name: "Test Blog".to_string(),
         site_description: "A test blog".to_string(),
         api_key_hash: api_key_hash.clone(),
+        public_list: false,
     });
 
     let app = create_app(state);

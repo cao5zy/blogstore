@@ -25,7 +25,7 @@ pub use crate::state::AppState;
 pub fn create_app(state: Arc<AppState>) -> Router {
     let base_url = state.base_url.clone();
 
-    let public_routes = Router::new()
+    let mut public_routes = Router::new()
         .route("/", get(handlers::pages::index_handler))
         .route("/posts/{slug}", get(handlers::pages::post_handler))
         .route("/tags/{tag_slug}", get(handlers::pages::tag_handler))
@@ -33,19 +33,30 @@ pub fn create_app(state: Arc<AppState>) -> Router {
         .route("/api/files/{file_id}", get(handlers::pages::get_file_handler))
         .route("/static/{*path}", get(static_files::static_file_handler));
 
-    let protected_routes = Router::new()
+    let mut protected_routes = Router::new()
         .route("/api/posts", post(handlers::posts::create_post_handler))
-        .route("/api/posts", get(handlers::posts::list_posts_handler))
         .route("/api/posts/{slug}", get(handlers::posts::get_post_handler))
         .route("/api/posts/{slug}", put(handlers::posts::update_post_handler))
         .route("/api/posts/{slug}", delete(handlers::posts::delete_post_handler))
         .route("/api/posts/{slug}/publish", patch(handlers::posts::publish_post_handler))
         .route("/api/files", post(handlers::posts::upload_file_handler))
-        .route("/api/files/{file_id}", delete(handlers::posts::delete_file_handler))
-        .route_layer(middleware::from_fn_with_state(
-            state.clone(),
-            auth::require_api_key,
-        ));
+        .route("/api/files/{file_id}", delete(handlers::posts::delete_file_handler));
+
+    // When public_list is enabled, GET /api/posts is served without auth
+    // (and forced to status=published inside the handler). Otherwise it
+    // stays behind the API-key middleware as before.
+    if state.public_list {
+        public_routes =
+            public_routes.route("/api/posts", get(handlers::posts::list_posts_handler));
+    } else {
+        protected_routes =
+            protected_routes.route("/api/posts", get(handlers::posts::list_posts_handler));
+    }
+
+    let protected_routes = protected_routes.route_layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth::require_api_key,
+    ));
 
     let app = Router::new()
         .merge(public_routes)

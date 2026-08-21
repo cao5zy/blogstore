@@ -17,4 +17,6 @@ pub struct AppState {
     pub site_description: String,
     /// SHA-256 hash of the configured API key (from config or env)
     pub api_key_hash: String,
+    /// When true, `GET /api/posts` is public and always returns published posts only
+    pub public_list: bool,
 }

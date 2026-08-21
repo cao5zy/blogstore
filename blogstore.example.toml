@@ -32,6 +32,8 @@ region = "us-east-1"
 
 [auth]
 api_key = "change-me-to-a-secret-key"
+# Allow unauthenticated access to GET /api/posts (published posts only)
+public_list = false
 
 [cache]
 max_capacity = 200
