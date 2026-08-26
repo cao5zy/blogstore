@@ -20,6 +20,26 @@ fn invalidate_cache(state: &AppState) {
     state.html_cache.invalidate_all();
 }
 
+/// Shared logic: save tags and link files for a post.
+async fn save_post_relations(
+    db: &sqlx::SqlitePool,
+    post_id: &str,
+    tags: &[String],
+    file_ids: &[String],
+) -> Result<(), (StatusCode, Json<ApiError>)> {
+    if !tags.is_empty() {
+        db::set_post_tags(db, post_id, tags).await.map_err(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+        })?;
+    }
+    for file_id in file_ids {
+        db::link_post_file(db, post_id, file_id).await.map_err(|e| {
+            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+        })?;
+    }
+    Ok(())
+}
+
 /// `POST {BASE_URL}/api/posts` — Create a new post (multipart: markdown + files).
 pub async fn create_post_handler(
     State(state): State<Arc<AppState>>,
@@ -73,19 +93,7 @@ pub async fn create_post_handler(
         (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
     })?;
 
-    // Save tags
-    if !tags.is_empty() {
-        db::set_post_tags(&state.db, &post_id, &tags).await.map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-        })?;
-    }
-
-    // Link files if provided
-    for file_id in &payload.file_ids {
-        db::link_post_file(&state.db, &post_id, file_id).await.map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-        })?;
-    }
+    save_post_relations(&state.db, &post_id, &tags, &payload.file_ids).await?;
 
     invalidate_cache(&state);
 
@@ -124,7 +132,11 @@ pub async fn update_post_handler(
 
     let title = payload.title.or(fm.title).unwrap_or(existing.title);
     let excerpt = payload.excerpt.or(fm.excerpt).unwrap_or_else(|| generate_excerpt(&body, 150));
-    let new_tags = payload.tags;
+    let status = match payload.draft.or(fm.draft) {
+        Some(true) => "draft",
+        Some(false) => "published",
+        None => existing.status.as_str(),
+    };
 
     let updated = Post {
         id: existing.id,
@@ -132,7 +144,7 @@ pub async fn update_post_handler(
         title,
         content: body,
         excerpt,
-        status: existing.status,
+        status: status.to_string(),
         created_at: existing.created_at,
         updated_at: now,
     };
@@ -141,11 +153,17 @@ pub async fn update_post_handler(
         (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
     })?;
 
-    if let Some(tags) = new_tags {
-        db::set_post_tags(&state.db, &updated.id, &tags).await.map_err(|e| {
+    // Update tags if provided
+    let tags = payload.tags.unwrap_or_default();
+
+    // Clear and re-link files if new file_ids provided
+    if !payload.file_ids.is_empty() {
+        db::clear_post_files(&state.db, &updated.id).await.map_err(|e| {
             (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
         })?;
     }
+
+    save_post_relations(&state.db, &updated.id, &tags, &payload.file_ids).await?;
 
     invalidate_cache(&state);
 
@@ -353,6 +371,9 @@ pub struct UpdatePostPayload {
     pub content: Option<String>,
     pub excerpt: Option<String>,
     pub tags: Option<Vec<String>>,
+    pub draft: Option<bool>,
+    #[serde(default)]
+    pub file_ids: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]

@@ -1,9 +1,8 @@
-use std::path::PathBuf;
-
 use clap::{Parser, Subcommand};
 
 use blogstore_cli::client;
 use blogstore_cli::config;
+use blogstore_cli::markdown;
 
 #[derive(Parser)]
 #[command(name = "blogstore", about = "BlogStore CLI — manage your blog from the terminal")]
@@ -116,8 +115,8 @@ async fn cmd_upload(
     // Build the markdown content (without frontmatter)
     let markdown_body = if body.is_empty() { content.clone() } else { body };
 
-    // Find referenced image paths
-    let image_paths = extract_image_paths(&markdown_body);
+    // Find referenced images (standard markdown + Obsidian wiki-links)
+    let image_refs = markdown::extract_image_refs(&markdown_body);
 
     // Determine assets directory
     let assets_base = assets_dir.or_else(|| {
@@ -134,39 +133,28 @@ async fn cmd_upload(
 
     // Resolve image paths to actual files
     let file_dir = std::path::Path::new(file_path).parent().unwrap_or(std::path::Path::new("."));
-    let mut resolved_images: Vec<(String, PathBuf)> = Vec::new();
+    let resolved_images = markdown::resolve_image_paths(
+        &image_refs,
+        file_dir,
+        assets_base.as_deref().map(std::path::Path::new),
+    );
 
-    for img_path_str in &image_paths {
-        let img_path = std::path::Path::new(img_path_str);
-        // Try different resolutions
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if img_path.is_absolute() || img_path.exists() {
-            candidates.push(img_path.to_path_buf());
-        }
-        candidates.push(file_dir.join(img_path_str));
-        if let Some(ref assets) = assets_base {
-            let in_assets = std::path::Path::new(assets).join(img_path_str);
-            if in_assets.exists() {
-                candidates.push(in_assets);
-            }
-        }
-
-        let found = candidates.into_iter().find(|p| p.exists());
-        match found {
-            Some(path) => {
-                resolved_images.push((img_path_str.clone(), path));
-            }
-            None => {
-                eprintln!("Warning: Image not found: {}", img_path_str);
-            }
+    // Warn about unresolved images
+    let resolved_paths: std::collections::HashSet<_> = resolved_images
+        .iter()
+        .map(|(r, _)| r.path().to_string())
+        .collect();
+    for img_ref in &image_refs {
+        if !resolved_paths.contains(img_ref.path()) {
+            eprintln!("Warning: Image not found: {}", img_ref.path());
         }
     }
 
     // Upload images and collect file_ids
     let mut file_ids: Vec<String> = Vec::new();
-    let mut path_to_file_id: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+    let mut uploaded_refs: Vec<(markdown::ImageRef, String)> = Vec::new();
 
-    for (original_path, full_path) in &resolved_images {
+    for (img_ref, full_path) in &resolved_images {
         let data = tokio::fs::read(full_path).await?;
         let filename = full_path
             .file_name()
@@ -175,18 +163,15 @@ async fn cmd_upload(
             .to_string();
 
         let resp = api.upload_file(&filename, &data).await?;
-        path_to_file_id.insert(original_path.clone(), resp.id.clone());
+        uploaded_refs.push((img_ref.clone(), resp.id.clone()));
         file_ids.push(resp.id);
         eprintln!("  Uploaded image: {} → {}", filename, resp.url);
     }
 
-    // Replace image paths in content
+    // Replace image references in content (precise: each ref knows its own syntax)
     let mut final_content = markdown_body.clone();
-    for (original_path, file_id) in &path_to_file_id {
-        // Replace ![](original_path) with ![](/api/files/{file_id})
-        let search = format!("({})", original_path);
-        let replacement = format!("(/api/files/{})", file_id);
-        final_content = final_content.replace(&search, &replacement);
+    for (img_ref, file_id) in &uploaded_refs {
+        final_content = img_ref.replace_in(&final_content, file_id);
     }
 
     // Upload the post
@@ -199,12 +184,16 @@ async fn cmd_upload(
             fm.aliases.and_then(|a| a.into_iter().next())
         }).unwrap_or_else(|| blogstore_core::rendering::slugify(&fm_title.clone().unwrap_or_default()));
 
+        let tags: Vec<String> = fm_tags.unwrap_or_default();
+
         api.update_post(
             &slug,
             &final_content,
             fm_title.as_deref(),
             fm_excerpt.as_deref(),
-            None,
+            Some(&tags),
+            Some(effective_draft),
+            &file_ids,
         )
         .await?;
         eprintln!("Updated post: {}", slug);
@@ -392,64 +381,6 @@ mod tests {
         assert_eq!(mask_key(""), "***");
     }
 
-    // ── extract_image_paths ─────────────────────────────────────
-
-    #[test]
-    fn test_extract_image_paths_basic() {
-        let md = "![alt](image.png)";
-        let paths = extract_image_paths(md);
-        assert_eq!(paths, vec!["image.png"]);
-    }
-
-    #[test]
-    fn test_extract_image_paths_multiple() {
-        let md = "![a](a.jpg) and ![b](b.png)";
-        let paths = extract_image_paths(md);
-        assert_eq!(paths, vec!["a.jpg", "b.png"]);
-    }
-
-    #[test]
-    fn test_extract_image_paths_external_url() {
-        let md = "![alt](https://example.com/img.png)";
-        let paths = extract_image_paths(md);
-        assert!(paths.is_empty());
-    }
-
-    #[test]
-    fn test_extract_image_paths_api_file() {
-        let md = "![alt](/api/files/abc123)";
-        let paths = extract_image_paths(md);
-        assert!(paths.is_empty());
-    }
-
-    #[test]
-    fn test_extract_image_paths_mixed() {
-        let md = "![local](img.png) and ![web](https://example.com/foo.jpg) and ![api](/api/files/xyz)";
-        let paths = extract_image_paths(md);
-        assert_eq!(paths, vec!["img.png"]);
-    }
-
-    #[test]
-    fn test_extract_image_paths_no_images() {
-        let md = "Just plain text with no images.";
-        let paths = extract_image_paths(md);
-        assert!(paths.is_empty());
-    }
-
-    #[test]
-    fn test_extract_image_paths_with_spaces() {
-        let md = "![alt](my image.png)";
-        let paths = extract_image_paths(md);
-        assert_eq!(paths, vec!["my image.png"]);
-    }
-
-    #[test]
-    fn test_extract_image_paths_http_excluded() {
-        let md = "![alt](http://example.com/img.png)";
-        let paths = extract_image_paths(md);
-        assert!(paths.is_empty());
-    }
-
     // ── Command Parsing ─────────────────────────────────────────
 
     #[test]
@@ -576,18 +507,4 @@ mod tests {
         let result = Cli::try_parse_from(&["blogstore", "unknown"]);
         assert!(result.is_err());
     }
-}
-
-/// Extract image reference paths from markdown content.
-fn extract_image_paths(content: &str) -> Vec<String> {
-    let re = regex::Regex::new(r"!\[([^\]]*)\]\(([^)]+)\)").unwrap();
-    re.captures_iter(content)
-        .map(|cap| cap[2].to_string())
-        .filter(|path| {
-            // Filter out external URLs and already-processed paths
-            !path.starts_with("http://")
-                && !path.starts_with("https://")
-                && !path.starts_with("/api/files/")
-        })
-        .collect()
 }

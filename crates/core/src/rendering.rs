@@ -60,6 +60,35 @@ pub fn parse_frontmatter(content: &str) -> (Frontmatter, String) {
     }
 }
 
+/// Truncate a string at a character boundary.
+///
+/// Returns a slice of the input string containing at most `max_chars` characters.
+/// This function is safe for all Unicode text, including multi-byte characters
+/// like CJK (Chinese, Japanese, Korean) and emoji.
+///
+/// # Examples
+///
+/// ```
+/// use blogstore_core::rendering::truncate_at_char_boundary;
+///
+/// assert_eq!(truncate_at_char_boundary("Hello world", 5), "Hello");
+/// assert_eq!(truncate_at_char_boundary("你好世界", 2), "你好");
+/// assert_eq!(truncate_at_char_boundary("🎉🎊🎈", 2), "🎉🎊");
+/// ```
+pub fn truncate_at_char_boundary(s: &str, max_chars: usize) -> &str {
+    let char_count = s.chars().count();
+    if char_count <= max_chars {
+        s
+    } else {
+        let byte_boundary: usize = s
+            .char_indices()
+            .nth(max_chars)
+            .map(|(i, _)| i)
+            .unwrap_or(s.len());
+        &s[..byte_boundary]
+    }
+}
+
 /// Generate an excerpt from body text.
 pub fn generate_excerpt(body: &str, max_chars: usize) -> String {
     let plain = body
@@ -67,10 +96,11 @@ pub fn generate_excerpt(body: &str, max_chars: usize) -> String {
         .trim()
         .to_string();
 
-    if plain.len() <= max_chars {
+    let char_count = plain.chars().count();
+    if char_count <= max_chars {
         plain
     } else {
-        let mut excerpt = plain[..max_chars].to_string();
+        let mut excerpt = truncate_at_char_boundary(&plain, max_chars).to_string();
         if let Some(last_space) = excerpt.rfind(' ') {
             excerpt.truncate(last_space);
         }
@@ -259,6 +289,53 @@ mod tests {
         assert_eq!(slugify("hello_world"), "hello_world");
     }
 
+    // ── truncate_at_char_boundary ────────────────────────────────────
+
+    #[test]
+    fn test_truncate_ascii() {
+        assert_eq!(truncate_at_char_boundary("Hello world", 5), "Hello");
+    }
+
+    #[test]
+    fn test_truncate_ascii_exact() {
+        assert_eq!(truncate_at_char_boundary("Hello", 5), "Hello");
+    }
+
+    #[test]
+    fn test_truncate_ascii_shorter() {
+        assert_eq!(truncate_at_char_boundary("Hi", 10), "Hi");
+    }
+
+    #[test]
+    fn test_truncate_chinese() {
+        assert_eq!(truncate_at_char_boundary("你好世界测试", 3), "你好世");
+    }
+
+    #[test]
+    fn test_truncate_chinese_exact() {
+        assert_eq!(truncate_at_char_boundary("你好世界", 4), "你好世界");
+    }
+
+    #[test]
+    fn test_truncate_mixed() {
+        assert_eq!(truncate_at_char_boundary("Hello你好World", 7), "Hello你好");
+    }
+
+    #[test]
+    fn test_truncate_emoji() {
+        assert_eq!(truncate_at_char_boundary("🎉🎊🎈🎁", 2), "🎉🎊");
+    }
+
+    #[test]
+    fn test_truncate_empty() {
+        assert_eq!(truncate_at_char_boundary("", 5), "");
+    }
+
+    #[test]
+    fn test_truncate_zero() {
+        assert_eq!(truncate_at_char_boundary("Hello", 0), "");
+    }
+
     // ── generate_excerpt ─────────────────────────────────────────────
 
     #[test]
@@ -302,6 +379,25 @@ mod tests {
         let excerpt = generate_excerpt(text, 18);
         // Should break at a word boundary, not mid-word
         assert!(excerpt.ends_with("...") || excerpt.len() <= 21);
+    }
+
+    #[test]
+    fn test_excerpt_chinese_short() {
+        // Chinese text shorter than max_chars should be returned as-is
+        let text = "中元节到了，你在异乡怎么思念逝去的亲人？";
+        assert_eq!(generate_excerpt(text, 150), text);
+    }
+
+    #[test]
+    fn test_excerpt_chinese_long_truncates() {
+        // Chinese text longer than max_chars should truncate at char boundary + "..."
+        let text = "中元节到了，你在异乡怎么思念逝去的亲人？晚上十一点，你在出租屋的床上刷到一条朋友圈：老家的路口，有人在烧纸。青烟在微风中徐徐升向夜空。";
+        let excerpt = generate_excerpt(text, 20);
+        assert!(excerpt.ends_with("..."));
+        // Verify char count (excluding "...") is <= max_chars
+        let body = &excerpt[..excerpt.len() - 3];
+        assert!(body.chars().count() <= 20);
+        // Must not panic — the key regression test for the UTF-8 boundary bug
     }
 
     // ── parse_frontmatter ────────────────────────────────────────────

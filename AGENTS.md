@@ -5,6 +5,13 @@
 - SQLite: 存储博客的相关字段以及博客数据
 - MinIO: 存储博客中的引用文件信息，如图片和视频文件
 
+## 项目结构
+
+- `crates/cli`: cli端，用于上传博客文件
+- `crates/server`: server端，用于管理博客文件
+- `crates/core`: 公共库
+- `crates/minio`: 对象存储
+
 ## 功能需求参考
 - 系统的功能需求和使用说明，参考 [README.md](README.md)
 - **维护代码和修改功能时**，先评估是否与已有功能冲突
@@ -30,6 +37,7 @@
 | [ADR-0005](docs/adr/ADR-0005-api-design-authentication-and-caching.md)    | API Design, Authentication, and Caching  |
 | [ADR-0006](docs/adr/ADR-0006-cli-tool-design.md)                          | CLI Tool Design                          |
 | [ADR-0007](docs/adr/ADR-0007-deployment-strategy.md)                      | Deployment Strategy                      |
+| [ADR-0008](docs/adr/ADR-0008-unicode-safe-string-truncation)              | Unicode safe string truncation           |
 
 ## Test Documentation
 
@@ -42,3 +50,4 @@
 - **新增功能前** → 参考 `TP-0001` 的分层思路（单元 → 集成 → E2E）规划测试策略，更新计划文档
 - **新增功能后** → 参考 `TEST-RECORD-0001` 的文件结构和测试模式编写测试，然后更新记录文档
 - **当前基线**：153 tests 覆盖 core (80) + server (36) + cli (37)
+

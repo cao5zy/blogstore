@@ -47,18 +47,20 @@ pub fn load() -> Result<CliConfig, anyhow::Error> {
     }
 
     // Override from CLI-specific environment variables
+    // Use "__" as both prefix_separator and separator so field names with single "_"
+    // (e.g. api_url) are preserved. Full env var: BLOGSTORE_CLI__SERVER__API_URL
     builder = builder.add_source(
         config::Environment::with_prefix("BLOGSTORE_CLI")
-            .prefix_separator("_")
-            .separator("_")
+            .prefix_separator("__")
+            .separator("__")
             .try_parsing(true),
     );
 
-    // Also support BLOGSTORE_SERVER_API_URL and BLOGSTORE_AUTH_API_KEY
+    // Also support BLOGSTORE__SERVER__API_URL and BLOGSTORE__SERVER__API_KEY
     builder = builder.add_source(
         config::Environment::with_prefix("BLOGSTORE")
-            .prefix_separator("_")
-            .separator("_")
+            .prefix_separator("__")
+            .separator("__")
             .try_parsing(true),
     );
 

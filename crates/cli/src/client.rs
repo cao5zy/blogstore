@@ -84,6 +84,8 @@ impl BlogstoreClient {
         title: Option<&str>,
         excerpt: Option<&str>,
         tags: Option<&[String]>,
+        draft: Option<bool>,
+        file_ids: &[String],
     ) -> Result<CreatePostResponse, anyhow::Error> {
         #[derive(serde::Serialize)]
         struct Body<'a> {
@@ -91,6 +93,8 @@ impl BlogstoreClient {
             content: &'a str,
             excerpt: Option<&'a str>,
             tags: Option<&'a [String]>,
+            draft: Option<bool>,
+            file_ids: &'a [String],
         }
 
         let body = Body {
@@ -98,6 +102,8 @@ impl BlogstoreClient {
             content,
             excerpt,
             tags,
+            draft,
+            file_ids,
         };
 
         let resp = self

@@ -293,14 +293,15 @@ pub async fn create_post(pool: &SqlitePool, post: &Post) -> Result<(), sqlx::Err
 pub async fn update_post(pool: &SqlitePool, post: &Post) -> Result<(), sqlx::Error> {
     sqlx::query(
         r#"
-        UPDATE posts SET title = ?1, content = ?2, excerpt = ?3, updated_at = ?4
-        WHERE slug = ?5
+        UPDATE posts SET title = ?1, content = ?2, excerpt = ?3, updated_at = ?4, status = ?5
+        WHERE slug = ?6
         "#,
     )
     .bind(&post.title)
     .bind(&post.content)
     .bind(&post.excerpt)
     .bind(&post.updated_at)
+    .bind(&post.status)
     .bind(&post.slug)
     .execute(pool)
     .await?;
@@ -463,6 +464,14 @@ pub async fn link_post_file(
     .bind(file_id)
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+pub async fn clear_post_files(pool: &SqlitePool, post_id: &str) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM post_files WHERE post_id = ?1")
+        .bind(post_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

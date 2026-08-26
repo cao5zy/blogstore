@@ -204,7 +204,7 @@ async fn test_client_update_post() {
     let client = BlogstoreClient::new(&base_url, "test-key").unwrap();
 
     let resp: CreatePostResponse = client
-        .update_post("my-post", "Updated content", Some("Updated"), None, None)
+        .update_post("my-post", "Updated content", Some("Updated"), None, None, None, &[])
         .await
         .unwrap();
     assert_eq!(resp.slug, "my-post");
@@ -217,7 +217,7 @@ async fn test_client_update_post_not_found() {
     let client = BlogstoreClient::new(&base_url, "test-key").unwrap();
 
     let result: Result<CreatePostResponse, _> = client
-        .update_post("not-found", "Content", None, None, None)
+        .update_post("not-found", "Content", None, None, None, None, &[])
         .await;
     assert!(result.is_err());
 }

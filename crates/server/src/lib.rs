@@ -7,6 +7,7 @@ pub mod static_files;
 use std::sync::Arc;
 
 use axum::{
+    extract::DefaultBodyLimit,
     middleware,
     routing::{delete, get, patch, post, put},
     Router,
@@ -62,6 +63,7 @@ pub fn create_app(state: Arc<AppState>) -> Router {
         .merge(public_routes)
         .merge(protected_routes)
         .with_state(state)
+        .layer(DefaultBodyLimit::max(50 * 1024 * 1024)) // 50 MB for file uploads
         .layer(SetResponseHeaderLayer::overriding(
             axum::http::header::X_CONTENT_TYPE_OPTIONS,
             axum::http::HeaderValue::from_static("nosniff"),

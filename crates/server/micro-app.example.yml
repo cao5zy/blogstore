@@ -3,3 +3,5 @@ container_name: "blogstore-server"
 container_port: 8080
 app_type: "api"
 description: "BlogStore HTTP server — Axum-based SSR blog engine"
+nginx_extra_config: |
+  client_max_body_size 50m;
