@@ -5,6 +5,8 @@ use blogstore_core::storage::StorageBackend;
 use moka::future::Cache;
 use sqlx::SqlitePool;
 
+use crate::config::StaticSitesConfig;
+
 /// Shared application state available to all handlers.
 pub struct AppState {
     pub db: SqlitePool,
@@ -19,4 +21,6 @@ pub struct AppState {
     pub api_key_hash: String,
     /// When true, `GET /api/posts` is public and always returns published posts only
     pub public_list: bool,
+    /// Static site hosting settings
+    pub static_sites: StaticSitesConfig,
 }

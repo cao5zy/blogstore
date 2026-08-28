@@ -44,6 +44,11 @@ impl MockStorage {
             data: std::sync::Mutex::new(std::collections::HashMap::new()),
         }
     }
+
+    #[allow(dead_code)]
+    pub fn contains(&self, key: &str) -> bool {
+        self.data.lock().unwrap().contains_key(key)
+    }
 }
 
 /// Minimal test templates for the handlers.
@@ -57,16 +62,24 @@ fn test_templates() -> TemplateEngine {
 }
 
 /// Shared test state holding both the pool and the API key hash.
+#[allow(dead_code)]
 pub struct TestContext {
     pub pool: SqlitePool,
     pub api_key_hash: String,
     pub api_key: String,
-    pub storage: Arc<dyn StorageBackend>,
+    pub storage: Arc<MockStorage>,
 }
 
 /// Initialize a full test environment: DB + app state + router.
 /// Returns `(Router, TestContext)` so tests can make requests.
 pub async fn setup() -> (Router, TestContext) {
+    setup_with_static_sites(blogstore_server::config::StaticSitesConfig::default()).await
+}
+
+/// Initialize a test environment with a custom static-sites configuration.
+pub async fn setup_with_static_sites(
+    static_sites: blogstore_server::config::StaticSitesConfig,
+) -> (Router, TestContext) {
     let pool = SqlitePoolOptions::new()
         .max_connections(3)
         .connect("sqlite::memory:")
@@ -84,11 +97,9 @@ pub async fn setup() -> (Router, TestContext) {
         .await
         .unwrap();
 
-    let storage = Arc::new(MockStorage::new()) as Arc<dyn StorageBackend>;
+    let storage = Arc::new(MockStorage::new());
     let templates = test_templates();
-    let html_cache: Cache<String, String> = Cache::builder()
-        .max_capacity(200)
-        .build();
+    let html_cache: Cache<String, String> = Cache::builder().max_capacity(200).build();
 
     let state = Arc::new(blogstore_server::AppState {
         db: pool.clone(),
@@ -100,6 +111,7 @@ pub async fn setup() -> (Router, TestContext) {
         site_description: "A test blog".to_string(),
         api_key_hash: api_key_hash.clone(),
         public_list: false,
+        static_sites,
     });
 
     let app = create_app(state);

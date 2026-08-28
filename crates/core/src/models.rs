@@ -132,6 +132,31 @@ pub struct UploadFileResponse {
     pub url: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StaticSite {
+    pub id: String,
+    pub entry: String,
+    pub created_at: String,
+    pub expires_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StaticSiteFile {
+    pub site_id: String,
+    pub relative_path: String,
+    pub object_key: String,
+    pub size: i64,
+    pub mimetype: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UploadStaticSiteResponse {
+    pub id: String,
+    pub url: String,
+    pub entry: String,
+    pub expires_at: String,
+}
+
 // ── Tests ──────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -324,6 +349,53 @@ tags:
         let json = serde_json::to_string(&resp).unwrap();
         assert!(json.contains("\"id\":\"f1\""));
         assert!(json.contains("\"size\":2048"));
+    }
+
+    // ── StaticSite / StaticSiteFile ────────────────────────────────
+
+    #[test]
+    fn test_static_site_round_trip() {
+        let site = StaticSite {
+            id: "s1".to_string(),
+            entry: "index.html".to_string(),
+            created_at: "2024-01-01T00:00:00Z".to_string(),
+            expires_at: "2024-01-08T00:00:00Z".to_string(),
+        };
+        let json = serde_json::to_string(&site).unwrap();
+        let deserialized: StaticSite = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.id, "s1");
+        assert_eq!(deserialized.entry, "index.html");
+    }
+
+    #[test]
+    fn test_static_site_file_round_trip() {
+        let file = StaticSiteFile {
+            site_id: "s1".to_string(),
+            relative_path: "js/app.js".to_string(),
+            object_key: "/sites/s1/js/app.js".to_string(),
+            size: 512,
+            mimetype: "application/javascript".to_string(),
+        };
+        let json = serde_json::to_string(&file).unwrap();
+        let deserialized: StaticSiteFile = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.site_id, "s1");
+        assert_eq!(deserialized.relative_path, "js/app.js");
+        assert_eq!(deserialized.size, 512);
+    }
+
+    #[test]
+    fn test_upload_static_site_response_round_trip() {
+        let resp = UploadStaticSiteResponse {
+            id: "s1".to_string(),
+            url: "/sites/s1/index.html".to_string(),
+            entry: "index.html".to_string(),
+            expires_at: "2024-01-08T00:00:00Z".to_string(),
+        };
+        let json = serde_json::to_string(&resp).unwrap();
+        assert!(json.contains("\"id\":\"s1\""));
+        assert!(json.contains("\"entry\":\"index.html\""));
+        let deserialized: UploadStaticSiteResponse = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.url, "/sites/s1/index.html");
     }
 
     // ── PaginationParams ────────────────────────────────────────────

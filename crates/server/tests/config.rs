@@ -79,3 +79,62 @@ port = 3000
     assert_eq!(config.server.port, 3000);
     assert_eq!(config.database.path, "data/blogstore.db");
 }
+
+#[test]
+fn test_static_sites_validation() {
+    let mut config = Config::default();
+    assert!(config.validate().is_ok());
+
+    config.static_sites.prefix = "a/b".to_string();
+    let errors = config.validate().unwrap_err();
+    let msg = errors.join(", ");
+    assert!(msg.contains(r#"static_sites.prefix = "a/b""#));
+    assert!(msg.contains("single path segment"));
+
+    config.static_sites.prefix = "posts".to_string();
+    let errors = config.validate().unwrap_err();
+    let msg = errors.join(", ");
+    assert!(msg.contains(r#"static_sites.prefix = "posts""#));
+    assert!(msg.contains("reserved route"));
+
+    config.static_sites.prefix = "__static__files".to_string();
+    config.static_sites.default_retention_days = 0.0;
+    let errors = config.validate().unwrap_err();
+    let msg = errors.join(", ");
+    assert!(msg.contains("static_sites.default_retention_days = 0"));
+    assert!(msg.contains("between 1 minute and 365 days"));
+
+    config.static_sites.default_retention_days = 366.0;
+    let errors = config.validate().unwrap_err();
+    let msg = errors.join(", ");
+    assert!(msg.contains("static_sites.default_retention_days = 366"));
+    assert!(msg.contains("between 1 minute and 365 days"));
+
+    // Below the 1-minute lower bound (~8.6 seconds) is invalid
+    config.static_sites.default_retention_days = 0.0001;
+    let errors = config.validate().unwrap_err();
+    let msg = errors.join(", ");
+    assert!(msg.contains("static_sites.default_retention_days = 0.0001"));
+    assert!(msg.contains("between 1 minute and 365 days"));
+
+    // Exactly the 1-minute lower bound (1/1440 day) is valid
+    config.static_sites.default_retention_days = 1.0 / 1440.0;
+    assert!(config.validate().is_ok());
+
+    // Fractional days are valid
+    config.static_sites.default_retention_days = 0.5;
+    assert!(config.validate().is_ok());
+
+    // NaN and infinity must be rejected explicitly
+    config.static_sites.default_retention_days = f64::NAN;
+    let errors = config.validate().unwrap_err();
+    let msg = errors.join(", ");
+    assert!(msg.contains("static_sites.default_retention_days = NaN"));
+    assert!(msg.contains("finite number"));
+
+    config.static_sites.default_retention_days = f64::INFINITY;
+    let errors = config.validate().unwrap_err();
+    let msg = errors.join(", ");
+    assert!(msg.contains("static_sites.default_retention_days = inf"));
+    assert!(msg.contains("finite number"));
+}

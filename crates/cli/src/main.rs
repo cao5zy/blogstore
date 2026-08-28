@@ -3,6 +3,7 @@ use clap::{Parser, Subcommand};
 use blogstore_cli::client;
 use blogstore_cli::config;
 use blogstore_cli::markdown;
+use blogstore_cli::static_site;
 
 #[derive(Parser)]
 #[command(name = "blogstore", about = "BlogStore CLI — manage your blog from the terminal")]
@@ -56,6 +57,17 @@ enum Commands {
     Init,
     /// Show current configuration
     Config,
+    /// Upload a static site directory or zip archive
+    UploadSite {
+        /// Path to a directory or .zip file
+        path: String,
+        /// Entry filename (e.g. index.html)
+        #[arg(long)]
+        entry: Option<String>,
+        /// Number of days until the site expires (fractional days supported, e.g. 0.5 = 12 hours)
+        #[arg(long)]
+        retention_days: Option<f64>,
+    },
 }
 
 #[tokio::main]
@@ -83,6 +95,11 @@ async fn main() -> anyhow::Result<()> {
         Commands::Show { slug, content } => cmd_show(&slug, content).await?,
         Commands::Init => cmd_init()?,
         Commands::Config => cmd_config()?,
+        Commands::UploadSite {
+            path,
+            entry,
+            retention_days,
+        } => cmd_upload_site(&path, entry.as_deref(), retention_days).await?,
     }
 
     Ok(())
@@ -348,6 +365,30 @@ fn cmd_config() -> anyhow::Result<()> {
     Ok(())
 }
 
+async fn cmd_upload_site(
+    path: &str,
+    entry: Option<&str>,
+    retention_days: Option<f64>,
+) -> anyhow::Result<()> {
+    let cfg = config::load()?;
+    let api = client::BlogstoreClient::new(&cfg.server.api_url, &cfg.server.api_key)?;
+
+    let archive_path = std::path::Path::new(path);
+    let data = static_site::prepare_site_archive(archive_path)?;
+
+    let resp = api
+        .upload_static_site(&data, entry, retention_days)
+        .await?;
+    let absolute_url = blogstore_cli::absolute_site_url(&cfg.server.api_url, &resp.url);
+
+    println!("Static site uploaded: {}", absolute_url);
+    println!("ID: {}", resp.id);
+    println!("Entry: {}", resp.entry);
+    println!("Expires: {}", resp.expires_at);
+
+    Ok(())
+}
+
 fn mask_key(key: &str) -> String {
     if key.len() <= 8 {
         return "***".to_string();
@@ -506,5 +547,70 @@ mod tests {
     fn test_parse_invalid_command() {
         let result = Cli::try_parse_from(&["blogstore", "unknown"]);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_parse_upload_site_command() {
+        let cli = Cli::try_parse_from(&["blogstore", "upload-site", "./dist"]).unwrap();
+        match cli.command {
+            Commands::UploadSite { path, entry, retention_days } => {
+                assert_eq!(path, "./dist");
+                assert!(entry.is_none());
+                assert!(retention_days.is_none());
+            }
+            _ => panic!("Expected UploadSite command"),
+        }
+    }
+
+    #[test]
+    fn test_parse_upload_site_with_options() {
+        let cli = Cli::try_parse_from(&[
+            "blogstore", "upload-site", "./dist",
+            "--entry", "index.html",
+            "--retention-days", "7",
+        ]).unwrap();
+        match cli.command {
+            Commands::UploadSite { path, entry, retention_days } => {
+                assert_eq!(path, "./dist");
+                assert_eq!(entry.unwrap(), "index.html");
+                assert_eq!(retention_days.unwrap(), 7.0);
+            }
+            _ => panic!("Expected UploadSite command"),
+        }
+    }
+
+    #[test]
+    fn test_absolute_site_url_without_base_url_prefix() {
+        assert_eq!(
+            blogstore_cli::absolute_site_url("http://localhost:8080", "/sites/s1/index.html"),
+            "http://localhost:8080/sites/s1/index.html"
+        );
+    }
+
+    #[test]
+    fn test_absolute_site_url_with_trailing_slash() {
+        assert_eq!(
+            blogstore_cli::absolute_site_url("http://localhost:8080/", "/sites/s1/index.html"),
+            "http://localhost:8080/sites/s1/index.html"
+        );
+    }
+
+    #[test]
+    fn test_absolute_site_url_with_base_url_in_response() {
+        assert_eq!(
+            blogstore_cli::absolute_site_url("http://localhost:8080", "/blog/sites/s1/index.html"),
+            "http://localhost:8080/blog/sites/s1/index.html"
+        );
+    }
+
+    #[test]
+    fn test_absolute_site_url_no_double_prefix() {
+        assert_eq!(
+            blogstore_cli::absolute_site_url(
+                "http://localhost:8080/blog-store",
+                "/blog-store/__static__files/s1/index.html"
+            ),
+            "http://localhost:8080/blog-store/__static__files/s1/index.html"
+        );
     }
 }

@@ -217,6 +217,35 @@ impl BlogstoreClient {
         Self::handle_response(resp).await
     }
 
+    /// Upload a static site as a zip archive.
+    pub async fn upload_static_site(
+        &self,
+        data: &[u8],
+        entry: Option<&str>,
+        retention_days: Option<f64>,
+    ) -> Result<UploadStaticSiteResponse, anyhow::Error> {
+        let file_part = reqwest::multipart::Part::bytes(data.to_vec())
+            .file_name("site.zip")
+            .mime_str("application/zip")?;
+
+        let mut form = reqwest::multipart::Form::new().part("file", file_part);
+        if let Some(entry) = entry {
+            form = form.text("entry", entry.to_string());
+        }
+        if let Some(days) = retention_days {
+            form = form.text("retention_days", days.to_string());
+        }
+
+        let resp = self
+            .client
+            .post(format!("{}/api/static-sites", self.base_url))
+            .multipart(form)
+            .send()
+            .await?;
+
+        Self::handle_response(resp).await
+    }
+
     // ── Helpers ────────────────────────────────────────────────
 
     async fn handle_response<T: DeserializeOwned>(

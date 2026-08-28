@@ -88,6 +88,34 @@ pub async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS static_sites (
+            id         TEXT PRIMARY KEY,
+            entry      TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            expires_at TEXT NOT NULL
+        );
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS static_site_files (
+            site_id       TEXT NOT NULL REFERENCES static_sites(id) ON DELETE CASCADE,
+            relative_path TEXT NOT NULL,
+            object_key    TEXT NOT NULL,
+            size          INTEGER NOT NULL,
+            mimetype      TEXT NOT NULL,
+            PRIMARY KEY (site_id, relative_path)
+        );
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
     // Indexes
     for idx in &[
         "CREATE INDEX IF NOT EXISTS idx_posts_slug ON posts(slug)",
@@ -95,6 +123,7 @@ pub async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         "CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at)",
         "CREATE INDEX IF NOT EXISTS idx_tags_slug ON tags(slug)",
         "CREATE INDEX IF NOT EXISTS idx_files_object_key ON files(object_key)",
+        "CREATE INDEX IF NOT EXISTS idx_static_site_files_object_key ON static_site_files(object_key)",
     ] {
         sqlx::query(idx).execute(pool).await?;
     }
@@ -554,6 +583,116 @@ pub async fn seed_api_key(pool: &SqlitePool, key_hash: &str, name: &str) -> Resu
     .execute(pool)
     .await?;
     Ok(())
+}
+
+// ── Static Sites ───────────────────────────────────────────────
+
+pub async fn create_static_site(
+    pool: &SqlitePool,
+    entry: &str,
+    retention_days: f64,
+) -> Result<StaticSite, sqlx::Error> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let now = chrono::Utc::now();
+    let created_at = now.to_rfc3339();
+    let retention_secs = (retention_days * 86_400.0).round() as i64;
+    let expires_at = chrono::Duration::try_seconds(retention_secs)
+        .map(|d| (now + d).to_rfc3339())
+        .ok_or_else(|| sqlx::Error::Protocol("retention_days overflows duration".to_string()))?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO static_sites (id, entry, created_at, expires_at)
+        VALUES (?1, ?2, ?3, ?4)
+        "#,
+    )
+    .bind(&id)
+    .bind(entry)
+    .bind(&created_at)
+    .bind(&expires_at)
+    .execute(pool)
+    .await?;
+
+    Ok(StaticSite {
+        id,
+        entry: entry.to_string(),
+        created_at,
+        expires_at,
+    })
+}
+
+pub async fn create_static_site_file(
+    pool: &SqlitePool,
+    site_id: &str,
+    relative_path: &str,
+    object_key: &str,
+    size: i64,
+    mimetype: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO static_site_files (site_id, relative_path, object_key, size, mimetype)
+        VALUES (?1, ?2, ?3, ?4, ?5)
+        "#,
+    )
+    .bind(site_id)
+    .bind(relative_path)
+    .bind(object_key)
+    .bind(size)
+    .bind(mimetype)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub async fn get_static_site(
+    pool: &SqlitePool,
+    id: &str,
+) -> Result<Option<StaticSite>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (String, String, String, String)>(
+        "SELECT id, entry, created_at, expires_at FROM static_sites WHERE id = ?1",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows.into_iter().next().map(|(id, entry, created_at, expires_at)| StaticSite {
+        id,
+        entry,
+        created_at,
+        expires_at,
+    }))
+}
+
+pub async fn get_static_site_files(
+    pool: &SqlitePool,
+    site_id: &str,
+) -> Result<Vec<StaticSiteFile>, sqlx::Error> {
+    let rows = sqlx::query_as::<_, (String, String, String, i64, String)>(
+        "SELECT site_id, relative_path, object_key, size, mimetype FROM static_site_files WHERE site_id = ?1 ORDER BY relative_path",
+    )
+    .bind(site_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(site_id, relative_path, object_key, size, mimetype)| StaticSiteFile {
+            site_id,
+            relative_path,
+            object_key,
+            size,
+            mimetype,
+        })
+        .collect())
+}
+
+pub async fn delete_static_site(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("DELETE FROM static_sites WHERE id = ?1")
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(result.rows_affected() > 0)
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────
@@ -1041,5 +1180,151 @@ mod tests {
 
         let tags = get_post_tags_by_slug(&pool, "cascade").await.unwrap();
         assert!(tags.is_empty());
+    }
+
+    // ── Static Sites ────────────────────────────────────────────────
+
+    #[sqlx::test]
+    async fn test_create_and_get_static_site() {
+        let pool = setup_pool().await;
+        let site = create_static_site(&pool, "index.html", 7.0).await.unwrap();
+
+        let found = get_static_site(&pool, &site.id).await.unwrap().unwrap();
+        assert_eq!(found.entry, "index.html");
+        assert_eq!(found.id, site.id);
+    }
+
+    #[sqlx::test]
+    async fn test_get_static_site_not_found() {
+        let pool = setup_pool().await;
+        let found = get_static_site(&pool, "nonexistent").await.unwrap();
+        assert!(found.is_none());
+    }
+
+    #[sqlx::test]
+    async fn test_static_site_files_roundtrip() {
+        let pool = setup_pool().await;
+        let site = create_static_site(&pool, "index.html", 7.0).await.unwrap();
+
+        create_static_site_file(
+            &pool,
+            &site.id,
+            "js/app.js",
+            "/sites/uuid/js/app.js",
+            512,
+            "application/javascript",
+        )
+        .await
+        .unwrap();
+        create_static_site_file(
+            &pool,
+            &site.id,
+            "css/style.css",
+            "/sites/uuid/css/style.css",
+            256,
+            "text/css",
+        )
+        .await
+        .unwrap();
+
+        let files = get_static_site_files(&pool, &site.id).await.unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0].relative_path, "css/style.css");
+        assert_eq!(files[1].relative_path, "js/app.js");
+        assert_eq!(files[1].size, 512);
+    }
+
+    #[sqlx::test]
+    async fn test_delete_static_site() {
+        let pool = setup_pool().await;
+        let site = create_static_site(&pool, "index.html", 7.0).await.unwrap();
+        assert!(delete_static_site(&pool, &site.id).await.unwrap());
+        assert!(get_static_site(&pool, &site.id).await.unwrap().is_none());
+    }
+
+    #[sqlx::test]
+    async fn test_delete_static_site_not_found() {
+        let pool = setup_pool().await;
+        let deleted = delete_static_site(&pool, "nonexistent").await.unwrap();
+        assert!(!deleted);
+    }
+
+    #[sqlx::test]
+    async fn test_delete_static_site_cascades_files() {
+        let pool = setup_pool().await;
+        let site = create_static_site(&pool, "index.html", 7.0).await.unwrap();
+        create_static_site_file(
+            &pool,
+            &site.id,
+            "index.html",
+            "/sites/uuid/index.html",
+            1024,
+            "text/html",
+        )
+        .await
+        .unwrap();
+
+        delete_static_site(&pool, &site.id).await.unwrap();
+        let files = get_static_site_files(&pool, &site.id).await.unwrap();
+        assert!(files.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn test_static_site_expires_at() {
+        let pool = setup_pool().await;
+        let site = create_static_site(&pool, "index.html", 7.0).await.unwrap();
+
+        let created = chrono::DateTime::parse_from_rfc3339(&site.created_at)
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let expires = chrono::DateTime::parse_from_rfc3339(&site.expires_at)
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let diff = (expires - created).num_days();
+        assert_eq!(diff, 7);
+    }
+
+    #[sqlx::test]
+    async fn test_static_site_fractional_retention() {
+        let pool = setup_pool().await;
+        // 0.5 days = 12 hours = 43_200 seconds, rounded to whole seconds
+        let site = create_static_site(&pool, "index.html", 0.5).await.unwrap();
+
+        let created = chrono::DateTime::parse_from_rfc3339(&site.created_at)
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let expires = chrono::DateTime::parse_from_rfc3339(&site.expires_at)
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let diff = (expires - created).num_seconds();
+        assert_eq!(diff, 43_200);
+    }
+
+    #[sqlx::test]
+    async fn test_create_static_site_file_duplicate() {
+        let pool = setup_pool().await;
+        let site = create_static_site(&pool, "index.html", 7.0).await.unwrap();
+
+        create_static_site_file(
+            &pool,
+            &site.id,
+            "js/app.js",
+            "/sites/uuid/js/app.js",
+            512,
+            "application/javascript",
+        )
+        .await
+        .unwrap();
+
+        let result = create_static_site_file(
+            &pool,
+            &site.id,
+            "js/app.js",
+            "/sites/uuid/js/app.js",
+            512,
+            "application/javascript",
+        )
+        .await;
+        assert!(result.is_err());
     }
 }

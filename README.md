@@ -15,6 +15,7 @@ A self-hosted blog engine built with Rust. Write posts in Obsidian (or any Markd
 - **Draft/published workflow** — write in private, publish when ready
 - **SEO** — Open Graph tags, JSON-LD structured data, clean URLs
 - **Image hosting** — files stored in MinIO/S3, served through the app
+- **Static site hosting** — upload a folder or zip of HTML + assets and get a public URL with automatic expiry
 - **CLI tool** — full content management from the terminal
 - **Pagination** — configurable post listing with page navigation
 
@@ -112,6 +113,17 @@ After starting the server, the following pages are available to readers.
 | Tags | `/tags/{tag_slug}` | Posts filtered by tag |
 | Archive | `/archive` | All posts grouped by year/month |
 
+### Static Site Routes
+
+Public routes for hosted static sites. These are served at the top level, nested under `base_url` like page routes; they are **not** under `/api`.
+
+| Route | URL | Description |
+|---|---|---|
+| Static site entry | `/{static_sites_prefix}/{site_id}` | Serves the selected entry HTML file |
+| Static site files | `/{static_sites_prefix}/{site_id}[/{*path}]` | Serves any file within the hosted site |
+
+The `{static_sites_prefix}` is configured via `[static_sites] prefix` (default `__static__files`). Upload and delete endpoints are in the [API Reference](#static-sites).
+
 ### API Endpoints
 
 The `/api` prefix is fixed (hardcoded in the server). If `base_url` is configured (e.g. `/blog`), all routes — including the API — are nested under it, so the API is served at `{base_url}/api/...` (e.g. `POST /blog/api/posts`). The paths below are relative to the `/api` prefix. Static assets are not part of the API.
@@ -135,6 +147,8 @@ Protected (requires `Authorization: Bearer <api_key>`):
 | `PATCH /posts/{slug}/publish` | Publish/unpublish a post |
 | `POST /files` | Upload a file (base64) |
 | `DELETE /files/{file_id}` | Delete an uploaded file |
+| `POST /static-sites` | Upload a static site as a zip archive |
+| `DELETE /static-sites/{site_id}` | Delete a static site and all its assets |
 
 Static assets (CSS) are served at `GET /static/{*path}` — outside the `/api` prefix.
 
@@ -183,6 +197,18 @@ public_list = false
 max_capacity = 200
 # Cache TTL in seconds (1 hour default)
 ttl_seconds = 3600
+
+[static_sites]
+# Object key prefix for stored static sites (single segment, no "/")
+prefix = "__static__files"
+# Default lifetime for a static site in days (float, at least 1 minute (1/1440 day)
+# and at most 365 days; fractional days like 0.5 = 12 hours are supported and
+# rounded to whole seconds; expires_at is fixed at upload time)
+default_retention_days = 7
+# Maximum total unpacked size of a static site in MB
+max_total_size_mb = 200
+# Maximum number of files in a single static site archive
+max_files = 1000
 ```
 
 ### Environment Variables
@@ -206,6 +232,10 @@ Every config field can be set via environment variables with the pattern `BLOGST
 | `BLOGSTORE__AUTH__PUBLIC_LIST` | `auth.public_list` |
 | `BLOGSTORE__CACHE__MAX_CAPACITY` | `cache.max_capacity` |
 | `BLOGSTORE__CACHE__TTL_SECONDS` | `cache.ttl_seconds` |
+| `BLOGSTORE__STATIC_SITES__PREFIX` | `static_sites.prefix` |
+| `BLOGSTORE__STATIC_SITES__DEFAULT_RETENTION_DAYS` | `static_sites.default_retention_days` (float days between 1 minute (1/1440 day) and 365 days; fractional values like `0.5` = 12 hours allowed) |
+| `BLOGSTORE__STATIC_SITES__MAX_TOTAL_SIZE_MB` | `static_sites.max_total_size_mb` |
+| `BLOGSTORE__STATIC_SITES__MAX_FILES` | `static_sites.max_files` |
 
 Example:
 
@@ -323,6 +353,28 @@ The upload command handles:
 - Uploading images to server → MinIO
 - Replacing image paths with `/api/files/{id}` URLs
 - Creating or updating the post
+
+### `blogstore-cli upload-site`
+
+Upload a folder or zip archive as a static website:
+
+```bash
+# Upload a folder (zipped locally before sending)
+blogstore-cli upload-site ./my-site
+
+# Upload an already-built zip
+blogstore-cli upload-site ./my-site.zip
+
+# Specify a custom entry file when multiple HTML files exist
+blogstore-cli upload-site ./my-site --entry about.html
+
+# Override the default retention period (between 1 minute and 365 days;
+# fractional days supported, e.g. 0.5 = 12 hours)
+blogstore-cli upload-site ./my-site --retention-days 30
+blogstore-cli upload-site ./my-site --retention-days 0.5
+```
+
+The command prints the absolute public URL of the hosted site.
 
 ### `blogstore-cli publish` / `unpublish`
 
@@ -499,6 +551,39 @@ Response `201 Created`:
 #### `DELETE /files/{file_id}` — Delete file
 
 Response: `{"deleted": true}`
+
+### Static Sites
+
+Protected upload/delete endpoints are under the fixed `/api` prefix. When `base_url` is set, all paths are additionally nested under it. The public serve routes are documented under [Static Site Routes](#static-site-routes).
+
+#### `POST /static-sites` — Upload static site
+
+`multipart/form-data` fields:
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `file` | yes | Zip archive containing the static site |
+| `entry` | no | Root-level HTML filename to use as entry point |
+| `retention_days` | no | Lifetime in days as a float, between 1 minute (1/1440 day) and 365 days (fractional values like `0.5` = 12 hours are supported and internally rounded to whole seconds); `expires_at` is fixed at upload time; defaults to `static_sites.default_retention_days` |
+
+Response `200 OK`:
+
+```json
+{
+  "id": "uuid",
+  "url": "/__static__files/uuid/index.html",
+  "entry": "index.html",
+  "expires_at": "2026-09-04T00:00:00+00:00"
+}
+```
+
+The `url` field is a path; the CLI joins it with the configured server origin to produce the absolute URL. When `base_url` is configured the path includes that prefix (e.g. `/blog-store/__static__files/uuid/index.html`).
+
+#### `DELETE /static-sites/{site_id}` — Delete static site
+
+Protected. Deletes the metadata record and all associated MinIO objects.
+
+Response: `204 No Content` with an empty body.
 
 ### Errors
 

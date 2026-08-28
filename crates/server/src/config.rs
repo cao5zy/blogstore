@@ -16,6 +16,8 @@ pub struct Config {
     pub auth: AuthConfig,
     #[serde(default)]
     pub cache: CacheConfig,
+    #[serde(default)]
+    pub static_sites: StaticSitesConfig,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -121,6 +123,29 @@ impl Default for CacheConfig {
     }
 }
 
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct StaticSitesConfig {
+    #[serde(default = "default_static_sites_prefix")]
+    pub prefix: String,
+    #[serde(default = "default_static_sites_retention")]
+    pub default_retention_days: f64,
+    #[serde(default = "default_static_sites_max_size")]
+    pub max_total_size_mb: u64,
+    #[serde(default = "default_static_sites_max_files")]
+    pub max_files: usize,
+}
+
+impl Default for StaticSitesConfig {
+    fn default() -> Self {
+        Self {
+            prefix: default_static_sites_prefix(),
+            default_retention_days: default_static_sites_retention(),
+            max_total_size_mb: default_static_sites_max_size(),
+            max_files: default_static_sites_max_files(),
+        }
+    }
+}
+
 // ── Defaults ───────────────────────────────────────────────────
 
 fn default_host() -> String {
@@ -144,6 +169,18 @@ fn default_cache_max() -> u64 {
 fn default_cache_ttl() -> u64 {
     3600
 }
+fn default_static_sites_prefix() -> String {
+    "__static__files".to_string()
+}
+fn default_static_sites_retention() -> f64 {
+    7.0
+}
+fn default_static_sites_max_size() -> u64 {
+    200
+}
+fn default_static_sites_max_files() -> usize {
+    1000
+}
 
 impl Config {
     /// Load from TOML file (blogstore.toml) and overlay environment variables.
@@ -159,5 +196,39 @@ impl Config {
             env_prefix: Some(EnvConfig::new("BLOGSTORE".to_string(), None)),
         };
         load_config_with_param(&param).unwrap_or_default()
+    }
+
+    /// Validate configuration values and return a list of human-readable errors.
+    pub fn validate(&self) -> Result<(), Vec<String>> {
+        let mut errors = Vec::new();
+        let prefix = &self.static_sites.prefix;
+
+        if prefix.is_empty() {
+            errors.push(r#"static_sites.prefix = "": must be non-empty"#.to_string());
+        } else if prefix.contains('/') {
+            errors.push(format!(
+                r#"static_sites.prefix = "{prefix}": must be a single path segment (no '/')"#
+            ));
+        }
+
+        const RESERVED: &[&str] = &["posts", "tags", "archive", "api", "static"];
+        if RESERVED.contains(&prefix.as_str()) {
+            errors.push(format!(
+                r#"static_sites.prefix = "{prefix}": collides with reserved route /{prefix}"#
+            ));
+        }
+
+        let retention = self.static_sites.default_retention_days;
+        if !retention.is_finite() || !(retention >= 1.0 / 1440.0 && retention <= 365.0) {
+            errors.push(format!(
+                "static_sites.default_retention_days = {retention}: must be a finite number between 1 minute and 365 days"
+            ));
+        }
+
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 }

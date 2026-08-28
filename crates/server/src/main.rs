@@ -1,9 +1,3 @@
-mod auth;
-mod config;
-mod handlers;
-mod state;
-mod static_files;
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,8 +7,7 @@ use tracing::info;
 
 use blogstore_core::rendering::TemplateEngine;
 use blogstore_core::storage::MinioBackend;
-
-use crate::config::Config;
+use blogstore_server::config::Config;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -28,6 +21,12 @@ async fn main() -> anyhow::Result<()> {
 
     // ── Config ──────────────────────────────────────────────────
     let config = Config::load();
+    if let Err(errors) = config.validate() {
+        for err in &errors {
+            tracing::error!("Configuration error: {err}");
+        }
+        anyhow::bail!("Configuration validation failed: {}", errors.join("; "));
+    }
     let base_url = config.server.base_url.trim_end_matches('/').to_string();
     info!("Base URL: {:?}", base_url);
 
@@ -96,6 +95,7 @@ async fn main() -> anyhow::Result<()> {
         site_description: config.site.description,
         api_key_hash,
         public_list: config.auth.public_list,
+        static_sites: config.static_sites,
     });
 
     let app = blogstore_server::create_app(state);

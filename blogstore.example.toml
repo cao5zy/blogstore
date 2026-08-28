@@ -38,3 +38,15 @@ public_list = false
 [cache]
 max_capacity = 200
 ttl_seconds = 3600
+
+[static_sites]
+# Object key prefix for stored static sites (single segment, no "/"; must not be posts/tags/archive/api/static).
+prefix = "__static__files"
+# Default lifetime for a static site in days (float, at least 1 minute (1/1440 day)
+# and at most 365 days; fractional days like 0.5 = 12 hours are supported and
+# rounded to whole seconds).
+default_retention_days = 1
+# Maximum total unpacked size of a static site in MB.
+max_total_size_mb = 50
+# Maximum number of files in a single static site archive.
+max_files = 100

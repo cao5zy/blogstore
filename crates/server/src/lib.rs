@@ -25,6 +25,7 @@ pub use crate::state::AppState;
 /// or when the proxy strips the prefix.
 pub fn create_app(state: Arc<AppState>) -> Router {
     let base_url = state.base_url.clone();
+    let static_prefix = state.static_sites.prefix.clone();
 
     let mut public_routes = Router::new()
         .route("/", get(handlers::pages::index_handler))
@@ -32,7 +33,19 @@ pub fn create_app(state: Arc<AppState>) -> Router {
         .route("/tags/{tag_slug}", get(handlers::pages::tag_handler))
         .route("/archive", get(handlers::pages::archive_handler))
         .route("/api/files/{file_id}", get(handlers::pages::get_file_handler))
-        .route("/static/{*path}", get(static_files::static_file_handler));
+        .route("/static/{*path}", get(static_files::static_file_handler))
+        .route(
+            &format!("/{p}/{{site_id}}", p = static_prefix),
+            get(handlers::static_sites::serve_static_site_entry_handler),
+        )
+        .route(
+            &format!("/{p}/{{site_id}}/", p = static_prefix),
+            get(handlers::static_sites::serve_static_site_entry_handler),
+        )
+        .route(
+            &format!("/{p}/{{site_id}}/{{*path}}", p = static_prefix),
+            get(handlers::static_sites::serve_static_site_file_handler),
+        );
 
     let mut protected_routes = Router::new()
         .route("/api/posts", post(handlers::posts::create_post_handler))
@@ -41,7 +54,15 @@ pub fn create_app(state: Arc<AppState>) -> Router {
         .route("/api/posts/{slug}", delete(handlers::posts::delete_post_handler))
         .route("/api/posts/{slug}/publish", patch(handlers::posts::publish_post_handler))
         .route("/api/files", post(handlers::posts::upload_file_handler))
-        .route("/api/files/{file_id}", delete(handlers::posts::delete_file_handler));
+        .route("/api/files/{file_id}", delete(handlers::posts::delete_file_handler))
+        .route(
+            "/api/static-sites",
+            post(handlers::static_sites::upload_static_site_handler),
+        )
+        .route(
+            "/api/static-sites/{site_id}",
+            delete(handlers::static_sites::delete_static_site_handler),
+        );
 
     // When public_list is enabled, GET /api/posts is served without auth
     // (and forced to status=published inside the handler). Otherwise it

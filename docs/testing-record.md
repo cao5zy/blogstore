@@ -1,38 +1,17 @@
 # Testing Coverage Record
 
-> 创建于 2026-07-20。记录 blogstore 项目的测试实现情况，作为新增功能时参考的测试基线。
+> 创建于 2026-07-20，最后核对 2026-08-28（`cargo test --workspace` 实测）。记录 blogstore 项目的测试实现情况，作为新增功能时参考的测试基线。
+>
+> 测试文件的组织可直接查看 `crates/*/src/` 与 `crates/*/tests/`，本文不重复记录，避免同步负担。
 
 ## 总览
 
 | Crate | 测试数 | 类型 | 框架 |
 |-------|--------|------|------|
-| `blogstore-core` | 80 | 单元测试 (inline, `#[cfg(test)]`) | `#[tokio::test]`, in-memory SQLite |
-| `blogstore-server` | 36 | 集成测试 (`tests/*.rs`) | Axum TestClient, MockStorage |
-| `blogstore-cli` | 37 | 单元 + 集成测试 | Mock axum server |
-| **总计** | **153** | — | — |
-
-## 测试文件结构
-
-```
-crates/core/src/
-├── rendering.rs   ── 26 tests  (slugify, excerpt, frontmatter, markdown, template)
-├── models.rs      ── 14 tests  (serde round-trip, defaults)
-└── db.rs          ── 40 tests  (CRUD, pagination, tags, files, API keys, cascade)
-
-crates/server/tests/
-├── common/mod.rs  ── Test helpers (MockStorage, test templates, server startup)
-├── auth.rs        ── 5 tests  (middleware: no header, bad key, valid key, DB fallback)
-├── posts_api.rs   ── 15 tests (create, update, delete, publish, list, upload file)
-├── pages_api.rs   ── 10 tests (index, post page, tag page, archive, 404, draft hidden)
-├── config.rs      ── 4 tests  (defaults, TOML deserialize, partial override)
-└── static_files.rs ── 2 tests (serve file, 404)
-
-crates/cli/src/
-└── main.rs        ── 24 tests (mask_key, extract_image_paths, command parsing)
-
-crates/cli/tests/
-└── client.rs      ── 13 tests (BlogstoreClient all methods via mock server)
-```
+| `blogstore-core` | 103 | 单元测试 (inline, `#[cfg(test)]`) | `#[tokio::test]` / `#[sqlx::test]`, in-memory SQLite |
+| `blogstore-server` | 52 | 集成测试 (`tests/*.rs`) | Axum TestClient, MockStorage |
+| `blogstore-cli` | 65 | 单元 + 集成测试 | Mock axum server |
+| **总计** | **220** | — | — |
 
 ## 关键实现决策
 
@@ -47,13 +26,26 @@ crates/cli/tests/
 - **CLI 测试**: 启动 Axum mock server 响应对应 API 路由，验证请求头和响应解析
 
 ### 4. 数据库测试
-所有 db.rs 测试使用 in-memory SQLite (`SqlitePool::connect(":memory:")`)，每次测试前 `init_db()` 建表。操作间通过 shared pool 隔离，并行执行安全。
+所有 db.rs 测试标注 `#[sqlx::test]`，每个测试通过 `setup_pool()` 独立创建 in-memory SQLite 池（`PRAGMA foreign_keys=ON` + `init_db()` 建表），测试间天然隔离，并行执行安全。
 
 ### 5. Config 默认值
 `config.rs` 各 sub-config 手动实现 `Default` 以匹配 `#[serde(default = "...")]` 的值。避免 `derive(Default)` 给出空字符串导致测试与运行时行为不一致。
 
 ### 6. MinIO 全新环境冒烟脚本
 `scripts/smoke-minio.sh`：启动无数据卷的全新 MinIO 容器 + 构建并运行 server，断言「检测到桶缺失 → 自动创建 → 启动就绪」。修复 2026-08-09 线上事故（全新 MinIO 上桶缺失检测失败导致启动崩溃）后新增，防止该路径再次回归。改动 `crates/core/src/storage.rs` 的桶检测逻辑时必须运行。`scripts/local-dev.sh` 另含桶存在性提示（`ensure_bucket`，信息性不阻断）。
+
+### 7. Static Site Hosting
+Static site hosting 完成后新增测试覆盖：
+
+- `blogstore-core`: `static_sites` 表/schema、CRUD helper、配置校验测试
+- `blogstore-server`: `tests/static_sites.rs` 集成测试，包括：过期清理（直接修改 DB `expires_at` 触发 lazy expiry）、zip 路径穿越防护、大小/数量限制、percent-encoded 路径、multipart zip 上传与删除
+- `blogstore-cli`: zip 打包逻辑、mock-server 上传路径解析与 URL 拼接测试
+
+关键决策：
+
+- Lazy expiry 以 DB 删除为仲裁：请求时发现过期先删 DB 记录，再尽力清理 MinIO 对象，返回 `410 Gone`
+- 传输格式限定为单个 zip 的 `multipart/form-data`，CLI 本地把目录打成 zip 再上传
+- 响应头 `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`（不含 `allow-same-origin`）
 
 ## 修复的 Bug
 
@@ -69,15 +61,4 @@ crates/cli/tests/
 
 ## 如何运行
 
-```bash
-# 全部测试
-cargo test --workspace
-
-# 按 crate
-cargo test -p blogstore-core
-cargo test -p blogstore-server
-cargo test -p blogstore-cli
-
-# 覆盖率（需 cargo-llvm-cov）
-cargo llvm-cov --workspace --html
-```
+`cargo test --workspace`（或 `-p <crate>` 按 crate 运行）；覆盖率需 `cargo-llvm-cov`：`cargo llvm-cov --workspace --html`
