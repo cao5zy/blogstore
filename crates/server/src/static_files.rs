@@ -1,9 +1,9 @@
+use axum::http::HeaderMap;
 use axum::{
     extract::Path,
     http::{header, StatusCode},
     response::{IntoResponse, Response},
 };
-use axum::http::HeaderMap;
 
 use rust_embed::RustEmbed;
 

@@ -1,4 +1,4 @@
-use dumbo_config::{EnvConfig, LoadingParam, load_config_with_param};
+use dumbo_config::{load_config_with_param, EnvConfig, LoadingParam};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -60,6 +60,10 @@ pub struct SiteConfig {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    /// Optional public origin (e.g. `https://example.com`). When set, feed and
+    /// sitemap emit absolute URLs. Empty string is treated as unset.
+    #[serde(default)]
+    pub public_url: Option<String>,
 }
 
 impl Default for SiteConfig {
@@ -67,7 +71,19 @@ impl Default for SiteConfig {
         Self {
             name: default_site_name(),
             description: String::default(),
+            public_url: None,
         }
+    }
+}
+
+impl SiteConfig {
+    /// Normalize `public_url`: trim trailing slashes and treat empty as unset.
+    pub fn normalize_public_url(&mut self) {
+        self.public_url = self
+            .public_url
+            .as_deref()
+            .map(|url| url.trim_end_matches('/').to_string())
+            .filter(|url| !url.is_empty());
     }
 }
 
@@ -102,7 +118,10 @@ pub struct AuthConfig {
 
 impl Default for AuthConfig {
     fn default() -> Self {
-        Self { api_key: None, public_list: false }
+        Self {
+            api_key: None,
+            public_list: false,
+        }
     }
 }
 
@@ -192,7 +211,11 @@ impl Config {
     pub fn load() -> Self {
         let config_file = Path::new("blogstore.toml");
         let param = LoadingParam {
-            file: if config_file.exists() { Some(config_file) } else { None },
+            file: if config_file.exists() {
+                Some(config_file)
+            } else {
+                None
+            },
             env_prefix: Some(EnvConfig::new("BLOGSTORE".to_string(), None)),
         };
         load_config_with_param(&param).unwrap_or_default()
@@ -211,7 +234,16 @@ impl Config {
             ));
         }
 
-        const RESERVED: &[&str] = &["posts", "tags", "archive", "api", "static"];
+        const RESERVED: &[&str] = &[
+            "posts",
+            "tags",
+            "archive",
+            "api",
+            "static",
+            "atom.xml",
+            "feed.xml",
+            "sitemap.xml",
+        ];
         if RESERVED.contains(&prefix.as_str()) {
             errors.push(format!(
                 r#"static_sites.prefix = "{prefix}": collides with reserved route /{prefix}"#
@@ -229,6 +261,45 @@ impl Config {
             Ok(())
         } else {
             Err(errors)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_public_url_missing_defaults_to_none() {
+        let config = Config::default();
+        assert!(config.site.public_url.is_none());
+    }
+
+    #[test]
+    fn test_public_url_empty_string_treated_as_unset() {
+        let mut config = Config::default();
+        config.site.public_url = Some("".to_string());
+        config.site.normalize_public_url();
+        assert!(config.site.public_url.is_none());
+    }
+
+    #[test]
+    fn test_public_url_trims_trailing_slash() {
+        let mut config = Config::default();
+        config.site.public_url = Some("https://example.com/".to_string());
+        config.site.normalize_public_url();
+        assert_eq!(config.site.public_url, Some("https://example.com".to_string()));
+    }
+
+    #[test]
+    fn test_static_prefix_reserved_for_feed_and_sitemap() {
+        let mut config = Config::default();
+        for reserved in ["atom.xml", "feed.xml", "sitemap.xml"] {
+            config.static_sites.prefix = reserved.to_string();
+            let errors = config.validate().unwrap_err();
+            let msg = errors.join(", ");
+            assert!(msg.contains(reserved));
+            assert!(msg.contains("reserved route"));
         }
     }
 }

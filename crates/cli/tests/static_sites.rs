@@ -1,16 +1,15 @@
 use std::sync::Arc;
 
 use axum::{
-    Json,
     body::Bytes,
     extract::State,
     http::{HeaderMap, StatusCode},
     routing::post,
-    Router,
+    Json, Router,
 };
 use blogstore_cli::client::BlogstoreClient;
 use blogstore_core::models::UploadStaticSiteResponse;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 // ── Mock Server State ───────────────────────────────────────────
@@ -86,10 +85,8 @@ async fn test_client_upload_static_site_success() {
     let client = BlogstoreClient::new(&base_url, "test-key").unwrap();
 
     let data = b"PK\x03\x04fake-zip-bytes".to_vec();
-    let resp: UploadStaticSiteResponse = client
-        .upload_static_site(&data, None, None)
-        .await
-        .unwrap();
+    let resp: UploadStaticSiteResponse =
+        client.upload_static_site(&data, None, None).await.unwrap();
 
     assert_eq!(resp.id, "site-123");
     assert_eq!(resp.url, "/sites/site-123/index.html");
@@ -107,7 +104,11 @@ async fn test_client_upload_static_site_success() {
 
     let content_type = state.last_content_type.lock().await;
     let ct = content_type.as_deref().unwrap_or("");
-    assert!(ct.starts_with("multipart/form-data"), "content-type was: {}", ct);
+    assert!(
+        ct.starts_with("multipart/form-data"),
+        "content-type was: {}",
+        ct
+    );
 
     assert!(body_contains(&state, "Content-Disposition: form-data; name=\"file\"").await);
     assert!(body_contains(&state, "filename=\"site.zip\"").await);

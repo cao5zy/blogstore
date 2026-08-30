@@ -1,6 +1,6 @@
 # Testing Coverage Record
 
-> 创建于 2026-07-20，最后核对 2026-08-28（`cargo test --workspace` 实测）。记录 blogstore 项目的测试实现情况，作为新增功能时参考的测试基线。
+> 创建于 2026-07-20，最后核对 2026-09-01（`cargo test --workspace` 实测）。记录 blogstore 项目的测试实现情况，作为新增功能时参考的测试基线。
 >
 > 测试文件的组织可直接查看 `crates/*/src/` 与 `crates/*/tests/`，本文不重复记录，避免同步负担。
 
@@ -8,10 +8,10 @@
 
 | Crate | 测试数 | 类型 | 框架 |
 |-------|--------|------|------|
-| `blogstore-core` | 103 | 单元测试 (inline, `#[cfg(test)]`) | `#[tokio::test]` / `#[sqlx::test]`, in-memory SQLite |
-| `blogstore-server` | 52 | 集成测试 (`tests/*.rs`) | Axum TestClient, MockStorage |
+| `blogstore-core` | 114 | 单元测试 (inline, `#[cfg(test)]`) | `#[tokio::test]` / `#[sqlx::test]`, in-memory SQLite |
+| `blogstore-server` | 79 | 单元 + 集成测试 (`tests/*.rs`) | Axum TestClient, MockStorage |
 | `blogstore-cli` | 65 | 单元 + 集成测试 | Mock axum server |
-| **总计** | **220** | — | — |
+| **总计** | **258** | — | — |
 
 ## 关键实现决策
 
@@ -46,6 +46,18 @@ Static site hosting 完成后新增测试覆盖：
 - Lazy expiry 以 DB 删除为仲裁：请求时发现过期先删 DB 记录，再尽力清理 MinIO 对象，返回 `410 Gone`
 - 传输格式限定为单个 zip 的 `multipart/form-data`，CLI 本地把目录打成 zip 再上传
 - 响应头 `Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups`（不含 `allow-same-origin`）
+
+### 8. Atom Feed and Sitemap
+Atom feed + sitemap（ADR-0010）完成后新增测试覆盖：
+
+- `blogstore-core`: feed/sitemap 窄查询测试（`recent_published_posts_for_feed`、`published_posts_for_sitemap`、`max_updated_at_published`、`sitemap_tags`）
+- `blogstore-server`: `handlers/feed.rs` 纯函数单测（`xml_escape` 含 `& <` 与中文标题、Atom/sitemap 渲染）+ 4 个 `public_url` 配置单测 + `tests/feed_sitemap.rs` 11 个集成测试：空站 200、草稿排除/发布/取消发布的缓存失效、条目上限 20、`/feed.xml` 与 `/atom.xml` body+Content-Type 一致、`base_url` 前缀与 discovery 标签、views 不增加、sitemap 排除静态站点前缀与分页、`public_url` 绝对/相对 URL
+
+关键决策：
+
+- XML 手写 + `xml_escape`，不引 XML crate、不用模板；纯函数可直接单测
+- feed/sitemap 复用页面 moka 缓存（`/feed.xml` 与 `/atom.xml` 共用 key），写路径 `invalidate_all()` 自动覆盖
+- 独立 handler 不经过 `post_handler`，浏览量天然隔离（集成测试断言）
 
 ## 修复的 Bug
 

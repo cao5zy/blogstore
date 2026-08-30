@@ -113,6 +113,9 @@ pub struct PostDetail {
     pub tags: Vec<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// View count (incremented on each public page view; read-only via API)
+    #[serde(default)]
+    pub views: i64,
 }
 
 /// Response from create post endpoint
@@ -330,10 +333,51 @@ tags:
             tags: vec![],
             created_at: "2024-01-01T00:00:00Z".to_string(),
             updated_at: "2024-01-01T00:00:00Z".to_string(),
+            views: 42,
         };
         let json = serde_json::to_string(&detail).unwrap();
         assert!(json.contains("<p>Hello</p>"));
         assert!(json.contains("# Hello"));
+        assert!(json.contains("\"views\":42"));
+    }
+
+    #[test]
+    fn test_post_detail_with_views_round_trip() {
+        let detail = PostDetail {
+            slug: "views-test".to_string(),
+            title: "Views Test".to_string(),
+            content: "<p>Body</p>".to_string(),
+            raw_content: "# Body".to_string(),
+            excerpt: "Excerpt".to_string(),
+            status: "published".to_string(),
+            tags: vec!["rust".to_string()],
+            created_at: "2024-01-01T00:00:00Z".to_string(),
+            updated_at: "2024-01-01T00:00:00Z".to_string(),
+            views: 7,
+        };
+        let json = serde_json::to_string(&detail).unwrap();
+        let deserialized: PostDetail = serde_json::from_str(&json).unwrap();
+        assert_eq!(deserialized.views, 7);
+        assert_eq!(deserialized.slug, "views-test");
+    }
+
+    #[test]
+    fn test_post_detail_legacy_json_without_views() {
+        // Old JSON payloads have no `views` field; #[serde(default)] must fill it with 0.
+        let json = r##"{
+            "slug": "legacy",
+            "title": "Legacy",
+            "content": "<p>Hi</p>",
+            "raw_content": "# Hi",
+            "excerpt": "Excerpt",
+            "status": "published",
+            "tags": [],
+            "created_at": "2024-01-01T00:00:00Z",
+            "updated_at": "2024-01-01T00:00:00Z"
+        }"##;
+        let deserialized: PostDetail = serde_json::from_str(json).unwrap();
+        assert_eq!(deserialized.views, 0);
+        assert_eq!(deserialized.slug, "legacy");
     }
 
     // ── UploadFileResponse ──────────────────────────────────────────

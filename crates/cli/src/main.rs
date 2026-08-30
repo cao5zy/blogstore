@@ -6,7 +6,10 @@ use blogstore_cli::markdown;
 use blogstore_cli::static_site;
 
 #[derive(Parser)]
-#[command(name = "blogstore", about = "BlogStore CLI — manage your blog from the terminal")]
+#[command(
+    name = "blogstore",
+    about = "BlogStore CLI — manage your blog from the terminal"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -29,17 +32,11 @@ enum Commands {
         assets_dir: Option<String>,
     },
     /// Publish a draft post
-    Publish {
-        slug: String,
-    },
+    Publish { slug: String },
     /// Unpublish a published post (revert to draft)
-    Unpublish {
-        slug: String,
-    },
+    Unpublish { slug: String },
     /// Delete a post
-    Delete {
-        slug: String,
-    },
+    Delete { slug: String },
     /// List posts
     List {
         /// Filter by status: "published" or "draft"
@@ -74,8 +71,7 @@ enum Commands {
 async fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "warn".into()),
         )
         .init();
 
@@ -130,7 +126,11 @@ async fn cmd_upload(
     let effective_draft = !publish && is_draft;
 
     // Build the markdown content (without frontmatter)
-    let markdown_body = if body.is_empty() { content.clone() } else { body };
+    let markdown_body = if body.is_empty() {
+        content.clone()
+    } else {
+        body
+    };
 
     // Find referenced images (standard markdown + Obsidian wiki-links)
     let image_refs = markdown::extract_image_refs(&markdown_body);
@@ -149,7 +149,9 @@ async fn cmd_upload(
     });
 
     // Resolve image paths to actual files
-    let file_dir = std::path::Path::new(file_path).parent().unwrap_or(std::path::Path::new("."));
+    let file_dir = std::path::Path::new(file_path)
+        .parent()
+        .unwrap_or(std::path::Path::new("."));
     let resolved_images = markdown::resolve_image_paths(
         &image_refs,
         file_dir,
@@ -197,9 +199,12 @@ async fn cmd_upload(
     let fm_tags = fm.tags.clone();
 
     let slug = if update {
-        let slug = fm.slug.or_else(|| {
-            fm.aliases.and_then(|a| a.into_iter().next())
-        }).unwrap_or_else(|| blogstore_core::rendering::slugify(&fm_title.clone().unwrap_or_default()));
+        let slug = fm
+            .slug
+            .or_else(|| fm.aliases.and_then(|a| a.into_iter().next()))
+            .unwrap_or_else(|| {
+                blogstore_core::rendering::slugify(&fm_title.clone().unwrap_or_default())
+            });
 
         let tags: Vec<String> = fm_tags.unwrap_or_default();
 
@@ -216,9 +221,12 @@ async fn cmd_upload(
         eprintln!("Updated post: {}", slug);
         slug
     } else {
-        let slug_value = fm.slug.or_else(|| {
-            fm.aliases.and_then(|a| a.into_iter().next())
-        }).unwrap_or_else(|| blogstore_core::rendering::slugify(&fm_title.clone().unwrap_or_default()));
+        let slug_value = fm
+            .slug
+            .or_else(|| fm.aliases.and_then(|a| a.into_iter().next()))
+            .unwrap_or_else(|| {
+                blogstore_core::rendering::slugify(&fm_title.clone().unwrap_or_default())
+            });
 
         let tags: Vec<String> = fm_tags.unwrap_or_default();
 
@@ -376,9 +384,7 @@ async fn cmd_upload_site(
     let archive_path = std::path::Path::new(path);
     let data = static_site::prepare_site_archive(archive_path)?;
 
-    let resp = api
-        .upload_static_site(&data, entry, retention_days)
-        .await?;
+    let resp = api.upload_static_site(&data, entry, retention_days).await?;
     let absolute_url = blogstore_cli::absolute_site_url(&cfg.server.api_url, &resp.url);
 
     println!("Static site uploaded: {}", absolute_url);
@@ -428,7 +434,12 @@ mod tests {
     fn test_parse_upload_command() {
         let cli = Cli::try_parse_from(&["blogstore", "upload", "post.md"]).unwrap();
         match cli.command {
-            Commands::Upload { file, publish, update, assets_dir } => {
+            Commands::Upload {
+                file,
+                publish,
+                update,
+                assets_dir,
+            } => {
                 assert_eq!(file, "post.md");
                 assert!(!publish);
                 assert!(!update);
@@ -441,12 +452,22 @@ mod tests {
     #[test]
     fn test_parse_upload_with_flags() {
         let cli = Cli::try_parse_from(&[
-            "blogstore", "upload", "post.md",
-            "--publish", "--update",
-            "--assets-dir", "images",
-        ]).unwrap();
+            "blogstore",
+            "upload",
+            "post.md",
+            "--publish",
+            "--update",
+            "--assets-dir",
+            "images",
+        ])
+        .unwrap();
         match cli.command {
-            Commands::Upload { file, publish, update, assets_dir } => {
+            Commands::Upload {
+                file,
+                publish,
+                update,
+                assets_dir,
+            } => {
                 assert_eq!(file, "post.md");
                 assert!(publish);
                 assert!(update);
@@ -553,7 +574,11 @@ mod tests {
     fn test_parse_upload_site_command() {
         let cli = Cli::try_parse_from(&["blogstore", "upload-site", "./dist"]).unwrap();
         match cli.command {
-            Commands::UploadSite { path, entry, retention_days } => {
+            Commands::UploadSite {
+                path,
+                entry,
+                retention_days,
+            } => {
                 assert_eq!(path, "./dist");
                 assert!(entry.is_none());
                 assert!(retention_days.is_none());
@@ -565,12 +590,21 @@ mod tests {
     #[test]
     fn test_parse_upload_site_with_options() {
         let cli = Cli::try_parse_from(&[
-            "blogstore", "upload-site", "./dist",
-            "--entry", "index.html",
-            "--retention-days", "7",
-        ]).unwrap();
+            "blogstore",
+            "upload-site",
+            "./dist",
+            "--entry",
+            "index.html",
+            "--retention-days",
+            "7",
+        ])
+        .unwrap();
         match cli.command {
-            Commands::UploadSite { path, entry, retention_days } => {
+            Commands::UploadSite {
+                path,
+                entry,
+                retention_days,
+            } => {
                 assert_eq!(path, "./dist");
                 assert_eq!(entry.unwrap(), "index.html");
                 assert_eq!(retention_days.unwrap(), 7.0);

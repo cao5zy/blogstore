@@ -36,19 +36,11 @@
 
 ## 修改工作流闭环（每次代码修改必须执行）
 
-**动手前 —— 冲突检查**
-1. 阅读 README.md 中与本次修改相关的章节（Features、Page Routes、API Endpoints / API Reference、Configuration、CLI Usage、Frontmatter Reference、Project Structure），评估计划的修改是否与其中的功能阐述冲突
-2. 回顾 `docs/adr/` 中与本次修改相关的架构决策（见下文 Architecture Decisions 表），评估计划的修改是否推翻或违背已记录的决策
-3. 回顾 TODO.md 中「已完成」部分，检查新任务是否与近期的决定/变更冲突
-- 有冲突或拿不准 → 停下来，向用户说明冲突点，共同决策后再动手，不要自行取舍
-- 无冲突 → 继续
+代码修改前后必须执行「冲突检查 → 文档同步」闭环。**通用流程由全局 skill `change-closure` 提供，修改代码前必须加载该 skill。** 本项目在其默认约定之上的具体落地：
 
-**完成后 —— 同步**
-对照三个记录面复查本次修改的实际效果：
-- README.md：修改了已有行为且与描述冲突 → 以修改后的逻辑为准修复；新增了功能 / 接口 / 配置项 / CLI 命令 / 页面 → 同步到对应章节
-- ADR：推翻或变更了已记录的决策 → 修订对应 ADR，使其与代码实际逻辑一致；产生了新的重要架构决策 → 新增 ADR（编号顺延），并登记到本文件的 Architecture Decisions 表格
-- TODO.md：更新任务状态，将完成项移至「已完成」（保留最近 10 条），同步更新「当前进行中」
-- 未影响任何文档描述的纯内部修改 → 免 README / ADR 改动，但 TODO.md 仍需更新
+- **冲突检查对象**：README.md 相关章节（Features、Page Routes、API Endpoints / API Reference、Configuration、CLI Usage、Frontmatter Reference、Project Structure）、`docs/adr/`（见下文 Architecture Decisions 表）、TODO.md「已完成」部分
+- **ADR 登记**：新增 / 修订的 ADR 须登记到本文件的 Architecture Decisions 表格
+- **任务日志**：TODO.md，完成项移至「已完成」（保留最近 10 条），同步更新「当前进行中」
 
 启动本地环境: `./scripts/local-dev.sh` — 详见 [本地开发指南](docs/local-development.md)
 
@@ -67,6 +59,7 @@
 | [ADR-0007](docs/adr/ADR-0007-deployment-strategy.md)                      | Deployment Strategy                      |
 | [ADR-0008](docs/adr/ADR-0008-unicode-safe-string-truncation)              | Unicode safe string truncation           |
 | [ADR-0009](docs/adr/ADR-0009-static-site-hosting.md)                       | Static Site Hosting                      |
+| [ADR-0010](docs/adr/ADR-0010-atom-feed-and-sitemap.md)                     | Atom Feed and Sitemap                    |
 
 ## Test Documentation
 
@@ -78,5 +71,5 @@
 ### 如何使用
 - **新增功能前** → 参考 `TP-0001` 的分层思路（单元 → 集成 → E2E）规划测试策略；引入新的人工验证项时，同步到 `TP-0001` 的人工验证清单
 - **完成修改后**（新增或变更了测试时）→ 参考 `TEST-RECORD-0001` 的测试模式编写测试，并同步更新记录文档（总览测试数、相关决策）
-- **当前基线**：220 tests 覆盖 core (103) + server (52) + cli (65)
+- **当前基线**：258 tests 覆盖 core (114) + server (79) + cli (65)
 

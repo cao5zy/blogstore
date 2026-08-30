@@ -1,15 +1,14 @@
 use std::sync::Arc;
 
 use axum::{
-    Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
     routing::{delete, get, patch, post, put},
-    Router,
+    Json, Router,
 };
 use blogstore_cli::client::BlogstoreClient;
 use blogstore_core::models::{CreatePostResponse, PostDetail, UploadFileResponse};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
 // ── Mock Server State ───────────────────────────────────────────
@@ -42,9 +41,7 @@ async fn mock_create_post(
     })))
 }
 
-async fn mock_get_post(
-    Path(slug): Path<String>,
-) -> Result<Json<Value>, StatusCode> {
+async fn mock_get_post(Path(slug): Path<String>) -> Result<Json<Value>, StatusCode> {
     if slug == "not-found" {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -76,9 +73,7 @@ async fn mock_list_posts() -> Json<Value> {
     }))
 }
 
-async fn mock_update_post(
-    Path(slug): Path<String>,
-) -> Result<Json<Value>, StatusCode> {
+async fn mock_update_post(Path(slug): Path<String>) -> Result<Json<Value>, StatusCode> {
     if slug == "not-found" {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -91,18 +86,14 @@ async fn mock_update_post(
     })))
 }
 
-async fn mock_delete_post(
-    Path(slug): Path<String>,
-) -> Result<Json<Value>, StatusCode> {
+async fn mock_delete_post(Path(slug): Path<String>) -> Result<Json<Value>, StatusCode> {
     if slug == "not-found" {
         return Err(StatusCode::NOT_FOUND);
     }
     Ok(Json(json!({"deleted": true})))
 }
 
-async fn mock_publish_post(
-    Path(slug): Path<String>,
-) -> Result<Json<Value>, StatusCode> {
+async fn mock_publish_post(Path(slug): Path<String>) -> Result<Json<Value>, StatusCode> {
     if slug == "not-found" {
         return Err(StatusCode::NOT_FOUND);
     }
@@ -158,7 +149,15 @@ async fn test_client_create_post() {
     let client = BlogstoreClient::new(&base_url, "test-key").unwrap();
 
     let resp: CreatePostResponse = client
-        .create_post(Some("Test"), Some("test-post"), "Content", None, &[], false, &[])
+        .create_post(
+            Some("Test"),
+            Some("test-post"),
+            "Content",
+            None,
+            &[],
+            false,
+            &[],
+        )
         .await
         .unwrap();
     assert_eq!(resp.slug, "test-post");
@@ -204,7 +203,15 @@ async fn test_client_update_post() {
     let client = BlogstoreClient::new(&base_url, "test-key").unwrap();
 
     let resp: CreatePostResponse = client
-        .update_post("my-post", "Updated content", Some("Updated"), None, None, None, &[])
+        .update_post(
+            "my-post",
+            "Updated content",
+            Some("Updated"),
+            None,
+            None,
+            None,
+            &[],
+        )
         .await
         .unwrap();
     assert_eq!(resp.slug, "my-post");
@@ -258,7 +265,10 @@ async fn test_client_upload_file() {
     let base_url = serve(app).await;
     let client = BlogstoreClient::new(&base_url, "test-key").unwrap();
 
-    let resp: UploadFileResponse = client.upload_file("test.png", b"fake-image-data").await.unwrap();
+    let resp: UploadFileResponse = client
+        .upload_file("test.png", b"fake-image-data")
+        .await
+        .unwrap();
     assert_eq!(resp.id, "file-123");
     assert_eq!(resp.filename, "test.png");
 }
@@ -270,7 +280,15 @@ async fn test_client_auth_header_injected() {
     let client = BlogstoreClient::new(&base_url, "my-secret-key").unwrap();
 
     let _: CreatePostResponse = client
-        .create_post(Some("Auth Test"), Some("auth-test"), "Content", None, &[], false, &[])
+        .create_post(
+            Some("Auth Test"),
+            Some("auth-test"),
+            "Content",
+            None,
+            &[],
+            false,
+            &[],
+        )
         .await
         .unwrap();
 
@@ -285,7 +303,15 @@ async fn test_client_empty_key_no_header() {
     let client = BlogstoreClient::new(&base_url, "").unwrap();
 
     let _: CreatePostResponse = client
-        .create_post(Some("No Auth"), Some("no-auth"), "Content", None, &[], false, &[])
+        .create_post(
+            Some("No Auth"),
+            Some("no-auth"),
+            "Content",
+            None,
+            &[],
+            false,
+            &[],
+        )
         .await
         .unwrap();
 

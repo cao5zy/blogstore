@@ -16,7 +16,7 @@ use crate::state::AppState;
 // ── Helpers ────────────────────────────────────────────────────
 
 /// Generate a cache key from the request path (relative to base_url).
-fn cache_key(base_url: &str, path: &str) -> String {
+pub(crate) fn cache_key(base_url: &str, path: &str) -> String {
     if base_url.is_empty() {
         path.to_string()
     } else {
@@ -25,7 +25,7 @@ fn cache_key(base_url: &str, path: &str) -> String {
 }
 
 /// Get or compute cached HTML.
-async fn cached_html(
+pub(crate) async fn cached_html(
     cache: &Cache<String, String>,
     key: &str,
     compute: impl std::future::Future<Output = Result<String, StatusCode>>,
@@ -55,6 +55,31 @@ fn total_pages(total: i64, per_page: i64) -> i64 {
     }
 }
 
+/// Detect known bots / crawlers via a lowercase substring blacklist on the
+/// User-Agent. Bot requests must not increment the view counter.
+fn is_bot_ua(user_agent: &str) -> bool {
+    const BOT_PATTERNS: &[&str] = &[
+        "bot",
+        "crawler",
+        "spider",
+        "slurp",
+        "facebookexternalhit",
+        "twitterbot",
+        "linkedinbot",
+        "telegrambot",
+        "whatsapp",
+        "bingpreview",
+        "googlebot",
+        "mediapartners-google",
+        "baiduspider",
+        "yandexbot",
+        "duckduckbot",
+        "semrushbot",
+    ];
+    let ua = user_agent.to_lowercase();
+    BOT_PATTERNS.iter().any(|pattern| ua.contains(pattern))
+}
+
 // ── Page Handlers ──────────────────────────────────────────────
 
 /// `GET {BASE_URL}/` — Homepage with paginated post list.
@@ -68,10 +93,9 @@ pub async fn index_handler(
     let cache_key_str = cache_key(&state.base_url, &format!("/?page={page}"));
 
     let html = cached_html(&state.html_cache, &cache_key_str, async {
-        let result =
-            db::list_posts(&state.db, "published", page, per_page)
-                .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let result = db::list_posts(&state.db, "published", page, per_page)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         let ctx = IndexContext {
             base: base_ctx(&state),
@@ -96,8 +120,37 @@ pub async fn index_handler(
 pub async fn post_handler(
     State(state): State<Arc<AppState>>,
     Path(slug): Path<String>,
+    headers: HeaderMap,
 ) -> Result<impl IntoResponse, StatusCode> {
     let cache_key_str = cache_key(&state.base_url, &format!("/posts/{slug}"));
+
+    // External view counting, decoupled from the moka HTML cache so cache hits
+    // still increment the counter. Drafts / missing posts short-circuit with
+    // 404 before any cache interaction (no counting, no cache pollution).
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    let views = match user_agent {
+        Some(ua) if is_bot_ua(ua) => match db::get_post_views(&state.db, &slug).await {
+            Ok(Some(views)) => views,
+            Ok(None) => return Err(StatusCode::NOT_FOUND),
+            Err(e) => {
+                tracing::warn!(error = %e, slug = %slug, "failed to read post views for bot request");
+                0
+            }
+        },
+        _ => match db::increment_post_views(&state.db, &slug).await {
+            Ok(Some(views)) => views,
+            Ok(None) => return Err(StatusCode::NOT_FOUND),
+            Err(e) => {
+                tracing::warn!(error = %e, slug = %slug, "failed to increment post views");
+                match db::get_post_views(&state.db, &slug).await {
+                    Ok(Some(views)) => views,
+                    _ => 0,
+                }
+            }
+        },
+    };
 
     let html = cached_html(&state.html_cache, &cache_key_str, async {
         let post = db::get_post_by_slug(&state.db, &slug)
@@ -116,8 +169,7 @@ pub async fn post_handler(
         // Replace image paths with full URLs
         let base_url = state.base_url.clone();
         let content_html = render_markdown(&post.content);
-        let content_html = content_html
-            .replace("/api/files/", &format!("{}/api/files/", base_url));
+        let content_html = content_html.replace("/api/files/", &format!("{}/api/files/", base_url));
 
         let detail = PostDetail {
             slug: post.slug,
@@ -127,6 +179,9 @@ pub async fn post_handler(
             excerpt: post.excerpt,
             status: post.status,
             tags,
+            // The real count is swapped in post-render via the `__BLOGSTORE_VIEWS__`
+            // placeholder; the cached HTML must stay identical across requests.
+            views: 0,
             created_at: post.created_at,
             updated_at: post.updated_at,
         };
@@ -143,6 +198,10 @@ pub async fn post_handler(
     })
     .await?;
 
+    // Swap the live view count into the placeholder stored in the cached HTML
+    // (the cache keeps the placeholder so every response reflects the latest count).
+    let html = html.replace("__BLOGSTORE_VIEWS__", &views.to_string());
+
     Ok(([(header::CONTENT_TYPE, "text/html; charset=utf-8")], html))
 }
 
@@ -155,8 +214,7 @@ pub async fn tag_handler(
     let page = params.page.unwrap_or(1).max(1);
     let per_page = 10i64;
 
-    let cache_key_str =
-        cache_key(&state.base_url, &format!("/tags/{tag_slug}?page={page}"));
+    let cache_key_str = cache_key(&state.base_url, &format!("/tags/{tag_slug}?page={page}"));
 
     let html = cached_html(&state.html_cache, &cache_key_str, async {
         let result = db::get_posts_by_tag(&state.db, &tag_slug, "published", page, per_page)
@@ -235,10 +293,7 @@ pub async fn get_file_handler(
         .map_err(|_| StatusCode::NOT_FOUND)?;
 
     let mut headers = HeaderMap::new();
-    headers.insert(
-        header::CONTENT_TYPE,
-        file.mimetype.parse().unwrap(),
-    );
+    headers.insert(header::CONTENT_TYPE, file.mimetype.parse().unwrap());
     headers.insert(
         header::CACHE_CONTROL,
         "public, max-age=86400".parse().unwrap(),

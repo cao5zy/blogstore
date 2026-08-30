@@ -102,6 +102,92 @@ async fn test_post_page_draft_is_404() {
 }
 
 #[tokio::test]
+async fn test_post_page_view_counter() {
+    let (app, ctx) = setup().await;
+    let base = start_server(app).await;
+    let client = reqwest::Client::new();
+
+    // Create and publish a post
+    client
+        .post(format!("{}/api/posts", base))
+        .header("Authorization", format!("Bearer {}", ctx.api_key))
+        .json(&serde_json::json!({
+            "title": "Views Test",
+            "slug": "views-test",
+            "content": "# Views"
+        }))
+        .send()
+        .await
+        .unwrap();
+
+    // First visit: count = 1
+    let resp = client
+        .get(format!("{}/posts/views-test", base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let html = resp.text().await.unwrap();
+    assert!(
+        html.contains("被打开 1 次"),
+        "first visit should show 1 view, got: {html}"
+    );
+
+    // Second visit (HTML cache hit): the counter must still grow to 2
+    let resp = client
+        .get(format!("{}/posts/views-test", base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let html = resp.text().await.unwrap();
+    assert!(
+        html.contains("被打开 2 次"),
+        "second visit should show 2 views (cache hit still counts), got: {html}"
+    );
+}
+
+#[tokio::test]
+async fn test_post_page_draft_not_counted() {
+    let (app, ctx) = setup().await;
+    let base = start_server(app).await;
+    let client = reqwest::Client::new();
+
+    // Create a draft
+    client
+        .post(format!("{}/api/posts", base))
+        .header("Authorization", format!("Bearer {}", ctx.api_key))
+        .json(&serde_json::json!({
+            "title": "Draft Views",
+            "slug": "draft-views",
+            "content": "# Draft",
+            "draft": true
+        }))
+        .send()
+        .await
+        .unwrap();
+
+    // Draft page is 404 and must not be counted
+    let resp = client
+        .get(format!("{}/posts/draft-views", base))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 404);
+
+    // Views remain 0 via the management API
+    let resp = client
+        .get(format!("{}/api/posts/draft-views", base))
+        .header("Authorization", format!("Bearer {}", ctx.api_key))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let body: serde_json::Value = resp.json().await.unwrap();
+    assert_eq!(body["views"], 0);
+}
+
+#[tokio::test]
 async fn test_post_page_not_found() {
     let (app, _ctx) = setup().await;
     let base = start_server(app).await;

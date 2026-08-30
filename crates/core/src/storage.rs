@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use aws_sdk_s3::config::Credentials;
+use aws_sdk_s3::config::Region;
 use aws_sdk_s3::primitives::ByteStream;
 use aws_sdk_s3::{Client, Config};
-use aws_sdk_s3::config::Region;
 use tracing::info;
 
 /// Abstract storage backend — swappable between MinIO, S3, etc.
@@ -67,12 +67,7 @@ impl MinioBackend {
         // HEAD bucket 404 with an empty body, so the SDK surfaces the error as
         // a generic "service error" whose Display contains no code we could
         // substring-match.
-        match client
-            .head_bucket()
-            .bucket(bucket)
-            .send()
-            .await
-        {
+        match client.head_bucket().bucket(bucket).send().await {
             Ok(_) => { /* bucket exists */ }
             Err(e) => {
                 // `raw_response()` is `None` for transport-level failures

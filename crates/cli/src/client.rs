@@ -155,10 +155,7 @@ impl BlogstoreClient {
     ) -> Result<PaginatedResponse<PostSummary>, anyhow::Error> {
         let resp = self
             .client
-            .get(format!(
-                "{}/api/posts?status={}",
-                self.base_url, status
-            ))
+            .get(format!("{}/api/posts?status={}", self.base_url, status))
             .send()
             .await?;
 
@@ -166,10 +163,7 @@ impl BlogstoreClient {
     }
 
     /// Get a single post.
-    pub async fn get_post(
-        &self,
-        slug: &str,
-    ) -> Result<PostDetail, anyhow::Error> {
+    pub async fn get_post(&self, slug: &str) -> Result<PostDetail, anyhow::Error> {
         let resp = self
             .client
             .get(format!("{}/api/posts/{}", self.base_url, slug))

@@ -69,7 +69,10 @@ async fn test_create_post_with_slug() {
         .unwrap();
 
     assert_eq!(resp.status(), 201);
-    assert_eq!(resp.json::<serde_json::Value>().await.unwrap()["slug"], "my-custom-slug");
+    assert_eq!(
+        resp.json::<serde_json::Value>().await.unwrap()["slug"],
+        "my-custom-slug"
+    );
 }
 
 #[tokio::test]
@@ -198,6 +201,40 @@ async fn test_get_post() {
 }
 
 #[tokio::test]
+async fn test_get_post_views_readonly() {
+    let (app, ctx) = setup().await;
+    let base = start_server(app).await;
+    let client = reqwest::Client::new();
+
+    // Create and publish a post
+    client
+        .post(format!("{}/api/posts", base))
+        .header("Authorization", format!("Bearer {}", ctx.api_key))
+        .json(&serde_json::json!({
+            "title": "Readonly Views",
+            "slug": "readonly-views",
+            "content": "# Readonly"
+        }))
+        .send()
+        .await
+        .unwrap();
+
+    // Repeated API reads are read-only: views stay 0 and stay consistent.
+    // The response must expose the `views` field.
+    for _ in 0..2 {
+        let resp = client
+            .get(format!("{}/api/posts/readonly-views", base))
+            .header("Authorization", format!("Bearer {}", ctx.api_key))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+        let body: serde_json::Value = resp.json().await.unwrap();
+        assert_eq!(body["views"], 0);
+    }
+}
+
+#[tokio::test]
 async fn test_get_post_not_found() {
     let (app, ctx) = setup().await;
     let base = start_server(app).await;
@@ -253,7 +290,10 @@ async fn test_update_post() {
         .unwrap();
     let body: serde_json::Value = post.json().await.unwrap();
     assert_eq!(body["title"], "Updated Title");
-    assert!(body["raw_content"].as_str().unwrap().contains("Updated content"));
+    assert!(body["raw_content"]
+        .as_str()
+        .unwrap()
+        .contains("Updated content"));
 }
 
 #[tokio::test]
@@ -331,7 +371,10 @@ async fn test_publish_unpublish() {
         .send()
         .await
         .unwrap();
-    assert_eq!(post.json::<serde_json::Value>().await.unwrap()["status"], "published");
+    assert_eq!(
+        post.json::<serde_json::Value>().await.unwrap()["status"],
+        "published"
+    );
 
     // Unpublish
     client

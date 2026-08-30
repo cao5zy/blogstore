@@ -32,7 +32,13 @@ pub fn create_app(state: Arc<AppState>) -> Router {
         .route("/posts/{slug}", get(handlers::pages::post_handler))
         .route("/tags/{tag_slug}", get(handlers::pages::tag_handler))
         .route("/archive", get(handlers::pages::archive_handler))
-        .route("/api/files/{file_id}", get(handlers::pages::get_file_handler))
+        .route("/atom.xml", get(handlers::feed::atom_handler))
+        .route("/feed.xml", get(handlers::feed::feed_handler))
+        .route("/sitemap.xml", get(handlers::feed::sitemap_handler))
+        .route(
+            "/api/files/{file_id}",
+            get(handlers::pages::get_file_handler),
+        )
         .route("/static/{*path}", get(static_files::static_file_handler))
         .route(
             &format!("/{p}/{{site_id}}", p = static_prefix),
@@ -50,11 +56,23 @@ pub fn create_app(state: Arc<AppState>) -> Router {
     let mut protected_routes = Router::new()
         .route("/api/posts", post(handlers::posts::create_post_handler))
         .route("/api/posts/{slug}", get(handlers::posts::get_post_handler))
-        .route("/api/posts/{slug}", put(handlers::posts::update_post_handler))
-        .route("/api/posts/{slug}", delete(handlers::posts::delete_post_handler))
-        .route("/api/posts/{slug}/publish", patch(handlers::posts::publish_post_handler))
+        .route(
+            "/api/posts/{slug}",
+            put(handlers::posts::update_post_handler),
+        )
+        .route(
+            "/api/posts/{slug}",
+            delete(handlers::posts::delete_post_handler),
+        )
+        .route(
+            "/api/posts/{slug}/publish",
+            patch(handlers::posts::publish_post_handler),
+        )
         .route("/api/files", post(handlers::posts::upload_file_handler))
-        .route("/api/files/{file_id}", delete(handlers::posts::delete_file_handler))
+        .route(
+            "/api/files/{file_id}",
+            delete(handlers::posts::delete_file_handler),
+        )
         .route(
             "/api/static-sites",
             post(handlers::static_sites::upload_static_site_handler),
@@ -68,8 +86,7 @@ pub fn create_app(state: Arc<AppState>) -> Router {
     // (and forced to status=published inside the handler). Otherwise it
     // stays behind the API-key middleware as before.
     if state.public_list {
-        public_routes =
-            public_routes.route("/api/posts", get(handlers::posts::list_posts_handler));
+        public_routes = public_routes.route("/api/posts", get(handlers::posts::list_posts_handler));
     } else {
         protected_routes =
             protected_routes.route("/api/posts", get(handlers::posts::list_posts_handler));

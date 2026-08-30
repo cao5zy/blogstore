@@ -4,6 +4,10 @@ A self-hosted blog engine built with Rust. Write posts in Obsidian (or any Markd
 
 **Tech Stack:** Rust · Axum · SQLite · MinIO · minijinja · comrak
 
+Home Site: [CraftAidHub](https://www.craftaidhub.com/)
+Demo: [CraftAidHub-blogstore](https://www.craftaidhub.com/blog-store)
+面向非技术用户的介绍: [写博客最难的不是写](https://www.craftaidhub.com/blog-store/posts/%E5%86%99%E5%8D%9A%E5%AE%A2%E6%9C%80%E9%9A%BE%E7%9A%84%E4%B8%8D%E6%98%AF%E5%86%99)
+
 ---
 
 ## Features
@@ -18,6 +22,8 @@ A self-hosted blog engine built with Rust. Write posts in Obsidian (or any Markd
 - **Static site hosting** — upload a folder or zip of HTML + assets and get a public URL with automatic expiry
 - **CLI tool** — full content management from the terminal
 - **Pagination** — configurable post listing with page navigation
+- **View counts** — post pages show an "opened N times" footer block (pure SSR, no JS)
+- **Atom feed & sitemap** — `/atom.xml` (alias `/feed.xml`) for feed readers, `/sitemap.xml` for search engines, with auto-discovery link and a visible footer subscription link on every page
 
 ---
 
@@ -112,6 +118,10 @@ After starting the server, the following pages are available to readers.
 | Post | `/posts/{slug}` | Individual post with full content |
 | Tags | `/tags/{tag_slug}` | Posts filtered by tag |
 | Archive | `/archive` | All posts grouped by year/month |
+| Feed | `/atom.xml` | Atom 1.0 feed of the 20 most recent published posts (`/feed.xml` serves the same document) |
+| Sitemap | `/sitemap.xml` | XML sitemap of all public pages (home, archive, published posts, tags) |
+
+> **Set `[site] public_url` in production.** The feed and sitemap build every link from `public_url` + `base_url` + path. Without it, `/atom.xml` still parses and subscriptions still succeed, but post links are path-only — most feed readers cannot open them — and `/sitemap.xml` violates the sitemap protocol, which requires absolute URLs. The server logs a warning at startup when `public_url` is unset.
 
 ### Static Site Routes
 
@@ -178,6 +188,12 @@ path = "data/blogstore.db"
 [site]
 name = "My Blog"
 description = "A blog about..."
+# Required in production for usable feeds/sitemaps: the public origin
+# (scheme + host, e.g. "https://example.com"). No path, no trailing slash.
+# Every link in /atom.xml and /sitemap.xml is built from this value.
+# When unset, links are path-only (feed readers can't open posts, search
+# engines reject the sitemap) and a warning is logged at startup.
+public_url = ""
 
 [minio]
 endpoint = "http://localhost:9000"
@@ -223,6 +239,7 @@ Every config field can be set via environment variables with the pattern `BLOGST
 | `BLOGSTORE__DATABASE__PATH` | `database.path` |
 | `BLOGSTORE__SITE__NAME` | `site.name` |
 | `BLOGSTORE__SITE__DESCRIPTION` | `site.description` |
+| `BLOGSTORE__SITE__PUBLIC_URL` | `site.public_url` |
 | `BLOGSTORE__MINIO__ENDPOINT` | `minio.endpoint` |
 | `BLOGSTORE__MINIO__BUCKET` | `minio.bucket` |
 | `BLOGSTORE__MINIO__ACCESS_KEY` | `minio.access_key` |
@@ -284,6 +301,8 @@ cp blogstore.example.toml blogstore.toml
 ```
 
 You need MinIO or an S3-compatible service running separately in production.
+
+If readers should be able to use the Atom feed or search engines to index the site, set `[site] public_url` to the blog's public origin (e.g. `https://example.com`) — feed readers and search engines need absolute URLs (see [Configuration](#configuration)).
 
 ### Nginx Reverse Proxy (Subpath)
 
@@ -499,9 +518,12 @@ Response `200 OK`:
   "status": "published",
   "tags": ["rust"],
   "created_at": "2026-06-30T00:00:00+00:00",
-  "updated_at": "2026-06-30T00:00:00+00:00"
+  "updated_at": "2026-06-30T00:00:00+00:00",
+  "views": 0
 }
 ```
+
+`views` is the current view count and is **read-only** here: the public HTML post page increments it by 1 on every page view, while this JSON endpoint only returns the current value without counting.
 
 #### `PUT /posts/{slug}` — Update post
 
@@ -625,67 +647,11 @@ draft: true
 | `slug` | URL slug (auto-generated from title if omitted) |
 | `aliases` | First alias used as slug fallback |
 | `tags` | List of tags |
-| `date` | Publish date (display only, not used for ordering) |
+| `date` | Currently ignored: not persisted or displayed; posts are ordered by upload time (`created_at`) |
 | `excerpt` | Custom excerpt (auto-generated from content if omitted) |
 | `draft` | `true` to save as draft (default: `false`) |
 
 **Slug priority:** `explicit slug > frontmatter.slug > frontmatter.aliases[0] > slugify(title) > "untitled"`
-
----
-
-## Project Structure
-
-```
-blogstore/
-├── Cargo.toml                    # Workspace root
-├── scripts/
-│   └── local-dev.sh              # Local dev environment (MinIO + Server)
-├── blogstore.example.toml        # Example config
-├── crates/
-│   ├── core/                     # blogstore-core library
-│   │   ├── Cargo.toml
-│   │   └── src/
-│   │       ├── lib.rs            # Module declarations
-│   │       ├── models.rs         # Domain + API types
-│   │       ├── db.rs             # SQLite operations
-│   │       ├── storage.rs        # StorageBackend trait + MinIO
-│   │       └── rendering.rs      # Markdown, templates, frontmatter
-│   ├── server/                   # blogstore-server binary
-│   │   ├── Cargo.toml
-│   │   ├── templates/            # minijinja HTML templates
-│   │   │   ├── base.html
-│   │   │   ├── index.html
-│   │   │   ├── post.html
-│   │   │   ├── tag.html
-│   │   │   └── archive.html
-│   │   ├── static/
-│   │   │   └── style.css         # Default theme CSS
-│   │   └── src/
-│   │       ├── main.rs           # Server entrypoint
-│   │       ├── config.rs         # Config structs + loading
-│   │       ├── auth.rs           # API key middleware
-│   │       ├── state.rs          # AppState
-│   │       ├── static_files.rs   # Embedded CSS serving
-│   │       └── handlers/
-│   │           ├── mod.rs
-│   │           ├── pages.rs      # Public HTML handlers
-│   │           └── posts.rs      # Protected API handlers
-│   └── cli/                      # blogstore-cli binary
-│       ├── Cargo.toml
-│       └── src/
-│           ├── main.rs           # CLI entrypoint + commands
-│           ├── client.rs         # HTTP API client
-│           └── config.rs         # CLI config loading
-└── docs/
-    └── adr/                      # Architecture Decision Records
-        ├── ADR-0001-rendering-strategy-and-content-model.md
-        ├── ADR-0002-project-structure-and-crate-organization.md
-        ├── ADR-0003-database-design.md
-        ├── ADR-0004-file-storage-backend-abstraction.md
-        ├── ADR-0005-api-design-authentication-and-caching.md
-        ├── ADR-0006-cli-tool-design.md
-        └── ADR-0007-deployment-strategy.md
-```
 
 ---
 
@@ -714,7 +680,7 @@ Templates are embedded at compile time via `rust-embed`. Add `.html` files to `c
 
 ### Modifying the Database Schema
 
-Schema changes are additive: add new `CREATE TABLE IF NOT EXISTS` statements in `crates/core/src/db.rs`. For column additions, use `ALTER TABLE` with `IF NOT EXISTS` checks (or manual migration steps for destructive changes).
+Schema changes are additive: add new `CREATE TABLE IF NOT EXISTS` statements in `crates/core/src/db.rs`. For column additions to an existing table, probe for the column in `init_db()` (`crates/core/src/db.rs`) via `pragma_table_info`, and run `ALTER TABLE posts ADD COLUMN ...` only when the column is missing — this runs automatically at startup and is idempotent (SQLite's `ADD COLUMN` does not support `IF NOT EXISTS`). Destructive changes still require a manual migration step and must be documented.
 
 ---
 

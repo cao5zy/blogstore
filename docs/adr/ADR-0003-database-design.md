@@ -34,7 +34,8 @@ posts
 ├── excerpt     TEXT NOT NULL DEFAULT ''
 ├── status      TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published'))
 ├── created_at  TEXT NOT NULL (ISO 8601)
-└── updated_at  TEXT NOT NULL (ISO 8601)
+├── updated_at  TEXT NOT NULL (ISO 8601)
+└── views       INTEGER NOT NULL DEFAULT 0 (view count, incremented per page view)
 
 tags
 ├── id          TEXT PRIMARY KEY (UUID v4)
@@ -79,6 +80,8 @@ api_keys
 
 - All `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS` statements run on startup.
 - No migration framework — schema changes are additive only in future versions.
+- No `user_version` / versioned migration table: a single change is self-describing via its idempotent probe. If migrations accumulate in the future, versioned migrations would be introduced at that point.
+- Adding a column to an existing table follows the idempotent pattern in `init_db()`: probe the table with `SELECT name FROM pragma_table_info('posts')` and run `ALTER TABLE posts ADD COLUMN ...` only when the column is missing. `CREATE TABLE IF NOT EXISTS` cannot add columns to an existing table, and SQLite's `ADD COLUMN` does not support `IF NOT EXISTS` — hence the probe guard.
 - For destructive changes, a manual migration step would be documented.
 
 ### Slug Generation Priority

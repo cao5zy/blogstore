@@ -15,6 +15,8 @@ pub struct AppState {
     /// URL-based HTML cache: path → rendered HTML
     pub html_cache: Cache<String, String>,
     pub base_url: String,
+    /// Optional public origin for absolute URLs in feeds and sitemaps.
+    pub public_url: Option<String>,
     pub site_name: String,
     pub site_description: String,
     /// SHA-256 hash of the configured API key (from config or env)

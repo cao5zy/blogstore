@@ -48,8 +48,8 @@ fn zip_directory(dir: &Path) -> Result<Vec<u8>, anyhow::Error> {
     let mut buf = Vec::new();
     {
         let mut writer = ZipWriter::new(Cursor::new(&mut buf));
-        let options = SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
+        let options =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
         for (full_path, rel_path) in files {
             let data = std::fs::read(&full_path)

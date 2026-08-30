@@ -134,7 +134,12 @@ mod tests {
     fn test_extract_basic() {
         let md = "![alt](image.png)";
         let refs = extract_image_refs(md);
-        assert_eq!(refs, vec![ImageRef::Standard { path: "image.png".into() }]);
+        assert_eq!(
+            refs,
+            vec![ImageRef::Standard {
+                path: "image.png".into()
+            }]
+        );
     }
 
     #[test]
@@ -163,7 +168,8 @@ mod tests {
 
     #[test]
     fn test_extract_mixed() {
-        let md = "![local](img.png) and ![web](https://example.com/foo.jpg) and ![api](/api/files/xyz)";
+        let md =
+            "![local](img.png) and ![web](https://example.com/foo.jpg) and ![api](/api/files/xyz)";
         assert_eq!(paths(&extract_image_refs(md)), vec!["img.png"]);
     }
 
@@ -183,7 +189,12 @@ mod tests {
     fn test_extract_obsidian_wiki_link() {
         let md = "![[phone-person.png]]";
         let refs = extract_image_refs(md);
-        assert_eq!(refs, vec![ImageRef::WikiLink { path: "phone-person.png".into() }]);
+        assert_eq!(
+            refs,
+            vec![ImageRef::WikiLink {
+                path: "phone-person.png".into()
+            }]
+        );
     }
 
     #[test]
@@ -199,8 +210,12 @@ mod tests {
         assert_eq!(
             refs,
             vec![
-                ImageRef::Standard { path: "img.png".into() },
-                ImageRef::WikiLink { path: "obsidian.jpg".into() },
+                ImageRef::Standard {
+                    path: "img.png".into()
+                },
+                ImageRef::WikiLink {
+                    path: "obsidian.jpg".into()
+                },
             ]
         );
     }
@@ -215,14 +230,18 @@ mod tests {
 
     #[test]
     fn test_replace_standard() {
-        let r = ImageRef::Standard { path: "img.png".into() };
+        let r = ImageRef::Standard {
+            path: "img.png".into(),
+        };
         let content = "![alt](img.png)";
         assert_eq!(r.replace_in(content, "abc123"), "![alt](/api/files/abc123)");
     }
 
     #[test]
     fn test_replace_wiki_link() {
-        let r = ImageRef::WikiLink { path: "photo.jpg".into() };
+        let r = ImageRef::WikiLink {
+            path: "photo.jpg".into(),
+        };
         let content = "![[photo.jpg]]";
         assert_eq!(r.replace_in(content, "xyz789"), "![](/api/files/xyz789)");
     }
@@ -230,12 +249,16 @@ mod tests {
     #[test]
     fn test_replace_does_not_cross_formats() {
         // A Standard ref should NOT replace a wiki-link with the same path
-        let r = ImageRef::Standard { path: "img.png".into() };
+        let r = ImageRef::Standard {
+            path: "img.png".into(),
+        };
         let content = "![[img.png]]";
         assert_eq!(r.replace_in(content, "abc"), "![[img.png]]");
 
         // A WikiLink ref should NOT replace a standard ref with the same path
-        let r = ImageRef::WikiLink { path: "img.png".into() };
+        let r = ImageRef::WikiLink {
+            path: "img.png".into(),
+        };
         let content = "![alt](img.png)";
         assert_eq!(r.replace_in(content, "abc"), "![alt](img.png)");
     }
@@ -249,7 +272,9 @@ mod tests {
         let img_path = file_dir.join("img.png");
         std::fs::write(&img_path, b"fake").unwrap();
 
-        let refs = vec![ImageRef::Standard { path: "img.png".into() }];
+        let refs = vec![ImageRef::Standard {
+            path: "img.png".into(),
+        }];
         let resolved = resolve_image_paths(&refs, file_dir, None);
 
         assert_eq!(resolved.len(), 1);
@@ -266,7 +291,9 @@ mod tests {
         let img_path = assets_dir.join("photo.jpg");
         std::fs::write(&img_path, b"fake").unwrap();
 
-        let refs = vec![ImageRef::WikiLink { path: "photo.jpg".into() }];
+        let refs = vec![ImageRef::WikiLink {
+            path: "photo.jpg".into(),
+        }];
         let resolved = resolve_image_paths(&refs, &file_dir, Some(&assets_dir));
 
         assert_eq!(resolved.len(), 1);
@@ -278,7 +305,9 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let file_dir = temp.path();
 
-        let refs = vec![ImageRef::Standard { path: "missing.png".into() }];
+        let refs = vec![ImageRef::Standard {
+            path: "missing.png".into(),
+        }];
         let resolved = resolve_image_paths(&refs, file_dir, None);
 
         assert!(resolved.is_empty());
@@ -292,8 +321,12 @@ mod tests {
         std::fs::write(file_dir.join("b.jpg"), b"fake").unwrap();
 
         let refs = vec![
-            ImageRef::Standard { path: "a.png".into() },
-            ImageRef::WikiLink { path: "b.jpg".into() },
+            ImageRef::Standard {
+                path: "a.png".into(),
+            },
+            ImageRef::WikiLink {
+                path: "b.jpg".into(),
+            },
         ];
         let resolved = resolve_image_paths(&refs, file_dir, None);
 

@@ -14,13 +14,13 @@ async fn main() -> anyhow::Result<()> {
     // ── Logging ─────────────────────────────────────────────────
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "info".into()),
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
 
     // ── Config ──────────────────────────────────────────────────
-    let config = Config::load();
+    let mut config = Config::load();
+    config.site.normalize_public_url();
     if let Err(errors) = config.validate() {
         for err in &errors {
             tracing::error!("Configuration error: {err}");
@@ -29,6 +29,12 @@ async fn main() -> anyhow::Result<()> {
     }
     let base_url = config.server.base_url.trim_end_matches('/').to_string();
     info!("Base URL: {:?}", base_url);
+    match config.site.public_url.as_deref() {
+        Some(url) => info!("Public URL: {url}"),
+        None => tracing::warn!(
+            "site.public_url is not configured; Atom feed and sitemap will use path-absolute URLs"
+        ),
+    }
 
     // ── SQLite ──────────────────────────────────────────────────
     let db_path = &config.database.path;
@@ -41,8 +47,12 @@ async fn main() -> anyhow::Result<()> {
         .connect(&format!("sqlite://{}?mode=rwc", db_path))
         .await?;
 
-    sqlx::query("PRAGMA journal_mode=WAL;").execute(&pool).await?;
-    sqlx::query("PRAGMA foreign_keys=ON;").execute(&pool).await?;
+    sqlx::query("PRAGMA journal_mode=WAL;")
+        .execute(&pool)
+        .await?;
+    sqlx::query("PRAGMA foreign_keys=ON;")
+        .execute(&pool)
+        .await?;
     blogstore_core::db::init_db(&pool).await?;
 
     // ── Storage (MinIO) ─────────────────────────────────────────
@@ -91,6 +101,7 @@ async fn main() -> anyhow::Result<()> {
         templates,
         html_cache,
         base_url: base_url.clone(),
+        public_url: config.site.public_url,
         site_name: config.site.name,
         site_description: config.site.description,
         api_key_hash,

@@ -166,19 +166,13 @@ impl TemplateEngine {
         let mut env = Environment::new();
         for (name, content) in templates {
             env.add_template_owned(name.to_string(), content.to_string())
-                .unwrap_or_else(|e| {
-                    panic!("Failed to load template '{name}': {e}")
-                });
+                .unwrap_or_else(|e| panic!("Failed to load template '{name}': {e}"));
         }
         Self { env }
     }
 
     /// Render a template with the given context.
-    pub fn render<T: Serialize>(
-        &self,
-        template_name: &str,
-        context: &T,
-    ) -> Result<String, String> {
+    pub fn render<T: Serialize>(&self, template_name: &str, context: &T) -> Result<String, String> {
         let tmpl = self
             .env
             .get_template(template_name)
@@ -522,9 +516,10 @@ mod tests {
 
     #[test]
     fn test_template_render_simple() {
-        let engine = TemplateEngine::new(vec![
-            ("hello.html".to_string(), "Hello {{ name }}!".to_string()),
-        ]);
+        let engine = TemplateEngine::new(vec![(
+            "hello.html".to_string(),
+            "Hello {{ name }}!".to_string(),
+        )]);
         let result = engine.render("hello.html", &serde_json::json!({"name": "World"}));
         assert_eq!(result.unwrap(), "Hello World!");
     }
@@ -538,9 +533,10 @@ mod tests {
 
     #[test]
     fn test_template_render_error() {
-        let engine = TemplateEngine::new(vec![
-            ("bad.html".to_string(), "Hello {{ bad() }}".to_string()),
-        ]);
+        let engine = TemplateEngine::new(vec![(
+            "bad.html".to_string(),
+            "Hello {{ bad() }}".to_string(),
+        )]);
         // Template that parses but fails at render
         let result = engine.render("bad.html", &serde_json::json!({}));
         assert!(result.is_err());

@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="{{ base.site_description }}">
     <link rel="stylesheet" href="{{ base.base_url }}/static/style.css">
+    <link rel="alternate" type="application/atom+xml" title="{{ base.site_name }}" href="{{ base.base_url | safe }}/atom.xml">
     {% block meta %}{% endblock %}
     <title>{% block title %}{{ base.site_name }}{% endblock %}</title>
 </head>
@@ -25,7 +26,7 @@
 
     <footer class="site-footer">
         <div class="container">
-            <p>&copy; {{ base.site_name }}</p>
+            <p>&copy; {{ base.site_name }} · <a href="{{ base.base_url }}/atom.xml" class="feed-link"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11a9 9 0 0 1 9 9"/><path d="M4 4a16 16 0 0 1 16 16"/><circle cx="5" cy="19" r="1"/></svg>RSS 订阅</a></p>
         </div>
     </footer>
 </body>

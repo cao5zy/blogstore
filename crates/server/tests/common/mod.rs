@@ -54,10 +54,14 @@ impl MockStorage {
 /// Minimal test templates for the handlers.
 fn test_templates() -> TemplateEngine {
     TemplateEngine::new(vec![
-        ("index.html".to_string(), "<html><body>Index {{ posts|length }} posts page {{ page }}</body></html>".to_string()),
-        ("post.html".to_string(), "<html><body>{{ post.title }}</body></html>".to_string()),
-        ("tag.html".to_string(), "<html><body>Tag: {{ tag_name }} {{ posts|length }} posts</body></html>".to_string()),
-        ("archive.html".to_string(), "<html><body>Archive {{ posts|length }} posts</body></html>".to_string()),
+        (
+            "base.html".to_string(),
+            "<html><head><link rel=\"alternate\" type=\"application/atom+xml\" title=\"{{ base.site_name }}\" href=\"{{ base.base_url | safe }}/atom.xml\"></head><body>{% block content %}{% endblock %}</body></html>".to_string(),
+        ),
+        ("index.html".to_string(), "{% extends \"base.html\" %} {% block content %}Index {{ posts|length }} posts page {{ page }}{% endblock %}".to_string()),
+        ("post.html".to_string(), "{% extends \"base.html\" %} {% block content %}{{ post.title }} 被打开 __BLOGSTORE_VIEWS__ 次{% endblock %}".to_string()),
+        ("tag.html".to_string(), "{% extends \"base.html\" %} {% block content %}Tag: {{ tag_name }} {{ posts|length }} posts{% endblock %}".to_string()),
+        ("archive.html".to_string(), "{% extends \"base.html\" %} {% block content %}Archive {{ posts|length }} posts{% endblock %}".to_string()),
     ])
 }
 
@@ -73,11 +77,39 @@ pub struct TestContext {
 /// Initialize a full test environment: DB + app state + router.
 /// Returns `(Router, TestContext)` so tests can make requests.
 pub async fn setup() -> (Router, TestContext) {
-    setup_with_static_sites(blogstore_server::config::StaticSitesConfig::default()).await
+    setup_full(
+        String::new(),
+        None,
+        blogstore_server::config::StaticSitesConfig::default(),
+    )
+    .await
+}
+
+/// Initialize a test environment with a custom base URL and optional public URL.
+#[allow(dead_code)]
+pub async fn setup_with_base_url_and_public_url(
+    base_url: String,
+    public_url: Option<String>,
+) -> (Router, TestContext) {
+    setup_full(
+        base_url,
+        public_url,
+        blogstore_server::config::StaticSitesConfig::default(),
+    )
+    .await
 }
 
 /// Initialize a test environment with a custom static-sites configuration.
+#[allow(dead_code)]
 pub async fn setup_with_static_sites(
+    static_sites: blogstore_server::config::StaticSitesConfig,
+) -> (Router, TestContext) {
+    setup_full(String::new(), None, static_sites).await
+}
+
+async fn setup_full(
+    base_url: String,
+    public_url: Option<String>,
     static_sites: blogstore_server::config::StaticSitesConfig,
 ) -> (Router, TestContext) {
     let pool = SqlitePoolOptions::new()
@@ -106,7 +138,8 @@ pub async fn setup_with_static_sites(
         storage: storage.clone(),
         templates,
         html_cache,
-        base_url: String::new(),
+        base_url,
+        public_url,
         site_name: "Test Blog".to_string(),
         site_description: "A test blog".to_string(),
         api_key_hash: api_key_hash.clone(),

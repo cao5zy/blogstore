@@ -52,11 +52,8 @@ pub async fn require_api_key(
 }
 
 fn unauthorized(msg: &str) -> Response {
-    let body = serde_json::to_string(&blogstore_core::models::ApiError::new(
-        "unauthorized",
-        msg,
-    ))
-    .unwrap();
+    let body =
+        serde_json::to_string(&blogstore_core::models::ApiError::new("unauthorized", msg)).unwrap();
     (
         StatusCode::UNAUTHORIZED,
         [(axum::http::header::CONTENT_TYPE, "application/json")],

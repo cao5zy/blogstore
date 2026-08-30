@@ -220,6 +220,14 @@ main.container {
     font-size: 1.05rem;
 }
 
+.post-views {
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+    margin-top: 2rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+}
+
 .post-content h1,
 .post-content h2,
 .post-content h3,
@@ -339,6 +347,17 @@ main.container {
     text-align: center;
     color: var(--text-secondary);
     font-size: 0.85rem;
+}
+
+.site-footer .feed-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    color: var(--text-secondary);
+}
+
+.site-footer .feed-link:hover {
+    color: var(--accent);
 }
 
 /* ── Responsive ──────────────────────────────────────────────── */

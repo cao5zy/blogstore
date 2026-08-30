@@ -16,12 +16,25 @@ pub async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             excerpt    TEXT NOT NULL DEFAULT '',
             status     TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published')),
             created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            views      INTEGER NOT NULL DEFAULT 0
         );
         "#,
     )
     .execute(pool)
     .await?;
+
+    // Idempotent probe migration: SQLite's ALTER TABLE ADD COLUMN has no
+    // IF NOT EXISTS, so probe existing columns and only ALTER when missing.
+    let columns: Vec<String> =
+        sqlx::query_scalar::<_, String>("SELECT name FROM pragma_table_info('posts')")
+            .fetch_all(pool)
+            .await?;
+    if !columns.iter().any(|c| c == "views") {
+        sqlx::query("ALTER TABLE posts ADD COLUMN views INTEGER NOT NULL DEFAULT 0")
+            .execute(pool)
+            .await?;
+    }
 
     sqlx::query(
         r#"
@@ -134,6 +147,18 @@ pub async fn init_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 
 // ── Posts ──────────────────────────────────────────────────────
 
+/// A lightweight row for feed generation. Tags are fetched separately so the
+/// shape stays narrow and independent of the JSON API `PostSummary`.
+#[derive(Debug, Clone)]
+pub struct FeedEntry {
+    pub slug: String,
+    pub title: String,
+    pub excerpt: String,
+    pub tags: Vec<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 pub async fn list_posts(
     pool: &SqlitePool,
     status: &str,
@@ -142,11 +167,10 @@ pub async fn list_posts(
 ) -> Result<PaginatedResponse<PostSummary>, sqlx::Error> {
     let offset = (page - 1) * per_page;
 
-    let total: (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM posts WHERE status = ?1")
-            .bind(status)
-            .fetch_one(pool)
-            .await?;
+    let total: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM posts WHERE status = ?1")
+        .bind(status)
+        .fetch_one(pool)
+        .await?;
 
     let rows: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT slug, title, excerpt, created_at FROM posts WHERE status = ?1 ORDER BY created_at DESC LIMIT ?2 OFFSET ?3",
@@ -177,10 +201,76 @@ pub async fn list_posts(
     })
 }
 
-pub async fn get_post_by_slug(
+/// The 20 most recent published posts, ordered by `created_at DESC`.
+/// Returns a narrow struct suitable for Atom feed generation.
+pub async fn recent_published_posts_for_feed(
     pool: &SqlitePool,
-    slug: &str,
-) -> Result<Option<Post>, sqlx::Error> {
+    limit: i64,
+) -> Result<Vec<FeedEntry>, sqlx::Error> {
+    let rows: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT slug, title, excerpt, created_at, updated_at FROM posts WHERE status = 'published' ORDER BY created_at DESC LIMIT ?1",
+    )
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+
+    let mut items = Vec::with_capacity(rows.len());
+    for (slug, title, excerpt, created_at, updated_at) in &rows {
+        let tags = get_post_tags_by_slug(pool, slug).await?;
+        items.push(FeedEntry {
+            slug: slug.clone(),
+            title: title.clone(),
+            excerpt: excerpt.clone(),
+            tags,
+            created_at: created_at.clone(),
+            updated_at: updated_at.clone(),
+        });
+    }
+
+    Ok(items)
+}
+
+/// All published posts with their `updated_at`, for sitemap generation.
+pub async fn published_posts_for_sitemap(
+    pool: &SqlitePool,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT slug, updated_at FROM posts WHERE status = 'published' ORDER BY created_at DESC",
+    )
+    .fetch_all(pool)
+    .await
+}
+
+/// Maximum `updated_at` across all published posts.
+/// Returns `None` when there are no published posts.
+pub async fn max_updated_at_published(pool: &SqlitePool) -> Result<Option<String>, sqlx::Error> {
+    let row: Option<(Option<String>,)> =
+        sqlx::query_as("SELECT MAX(updated_at) FROM posts WHERE status = 'published'")
+            .fetch_optional(pool)
+            .await?;
+    Ok(row.and_then(|r| r.0))
+}
+
+/// Tags that have at least one published post, with the latest `updated_at`
+/// among the tag's published posts. Uses the stored `slug` as the canonical
+/// tag identifier (same derivation used by tag pages).
+pub async fn sitemap_tags(pool: &SqlitePool) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        r#"
+        SELECT t.slug, MAX(p.updated_at)
+        FROM tags t
+        JOIN post_tags pt ON pt.tag_id = t.id
+        JOIN posts p ON p.id = pt.post_id
+        WHERE p.status = 'published'
+        GROUP BY t.slug
+        ORDER BY t.slug
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn get_post_by_slug(pool: &SqlitePool, slug: &str) -> Result<Option<Post>, sqlx::Error> {
     let rows = sqlx::query_as::<_, (String, String, String, String, String, String, String, String)>(
         "SELECT id, slug, title, content, excerpt, status, created_at, updated_at FROM posts WHERE slug = ?1",
     )
@@ -188,8 +278,8 @@ pub async fn get_post_by_slug(
     .fetch_all(pool)
     .await?;
 
-    Ok(rows.into_iter().next().map(|(id, slug, title, content, excerpt, status, created_at, updated_at)| {
-        Post {
+    Ok(rows.into_iter().next().map(
+        |(id, slug, title, content, excerpt, status, created_at, updated_at)| Post {
             id,
             slug,
             title,
@@ -198,8 +288,38 @@ pub async fn get_post_by_slug(
             status,
             created_at,
             updated_at,
-        }
-    }))
+        },
+    ))
+}
+
+/// Increment the view count of a published post by slug.
+/// Returns `Some(new_view_count)` on success, or `None` if the post is a draft
+/// or does not exist.
+pub async fn increment_post_views(
+    pool: &SqlitePool,
+    slug: &str,
+) -> Result<Option<i64>, sqlx::Error> {
+    let row = sqlx::query_as::<_, (i64,)>(
+        "UPDATE posts SET views = views + 1 WHERE slug = ?1 AND status = 'published' RETURNING views",
+    )
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|(views,)| views))
+}
+
+/// Get the view count of a published post by slug.
+/// Returns `Some(views)` on success, or `None` if the post is a draft or does not exist.
+pub async fn get_post_views(pool: &SqlitePool, slug: &str) -> Result<Option<i64>, sqlx::Error> {
+    let row = sqlx::query_as::<_, (i64,)>(
+        "SELECT views FROM posts WHERE slug = ?1 AND status = 'published'",
+    )
+    .bind(slug)
+    .fetch_optional(pool)
+    .await?;
+
+    Ok(row.map(|(views,)| views))
 }
 
 pub async fn get_post_tags_by_slug(
@@ -232,11 +352,10 @@ pub async fn get_posts_by_tag(
     let offset = (page - 1) * per_page;
 
     // First get the tag id
-    let tag_id: Option<(String,)> =
-        sqlx::query_as("SELECT id FROM tags WHERE slug = ?1")
-            .bind(tag_slug)
-            .fetch_optional(pool)
-            .await?;
+    let tag_id: Option<(String,)> = sqlx::query_as("SELECT id FROM tags WHERE slug = ?1")
+        .bind(tag_slug)
+        .fetch_optional(pool)
+        .await?;
 
     let tag_id = match tag_id {
         Some((id,)) => id,
@@ -351,29 +470,30 @@ pub async fn set_post_status(
     status: &str,
 ) -> Result<bool, sqlx::Error> {
     let now = chrono::Utc::now().to_rfc3339();
-    let result = sqlx::query(
-        "UPDATE posts SET status = ?1, updated_at = ?2 WHERE slug = ?3",
-    )
-    .bind(status)
-    .bind(&now)
-    .bind(slug)
-    .execute(pool)
-    .await?;
+    let result = sqlx::query("UPDATE posts SET status = ?1, updated_at = ?2 WHERE slug = ?3")
+        .bind(status)
+        .bind(&now)
+        .bind(slug)
+        .execute(pool)
+        .await?;
     Ok(result.rows_affected() > 0)
 }
 
 pub async fn post_exists_by_slug(pool: &SqlitePool, slug: &str) -> Result<bool, sqlx::Error> {
-    let row: (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM posts WHERE slug = ?1")
-            .bind(slug)
-            .fetch_one(pool)
-            .await?;
+    let row: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM posts WHERE slug = ?1")
+        .bind(slug)
+        .fetch_one(pool)
+        .await?;
     Ok(row.0 > 0)
 }
 
 // ── Tags ───────────────────────────────────────────────────────
 
-pub async fn create_or_get_tag(pool: &SqlitePool, name: &str, slug: &str) -> Result<Tag, sqlx::Error> {
+pub async fn create_or_get_tag(
+    pool: &SqlitePool,
+    name: &str,
+    slug: &str,
+) -> Result<Tag, sqlx::Error> {
     // Try to find existing
     let existing: Option<(String, String, String)> =
         sqlx::query_as("SELECT id, name, slug FROM tags WHERE slug = ?1")
@@ -461,16 +581,19 @@ pub async fn get_file(pool: &SqlitePool, id: &str) -> Result<Option<FileRecord>,
     .fetch_all(pool)
     .await?;
 
-    Ok(rows.into_iter().next().map(
-        |(id, filename, mimetype, size, object_key, created_at)| FileRecord {
-            id,
-            filename,
-            mimetype,
-            size,
-            object_key,
-            created_at,
-        },
-    ))
+    Ok(rows
+        .into_iter()
+        .next()
+        .map(
+            |(id, filename, mimetype, size, object_key, created_at)| FileRecord {
+                id,
+                filename,
+                mimetype,
+                size,
+                object_key,
+                created_at,
+            },
+        ))
 }
 
 pub async fn delete_file_record(pool: &SqlitePool, id: &str) -> Result<bool, sqlx::Error> {
@@ -486,13 +609,11 @@ pub async fn link_post_file(
     post_id: &str,
     file_id: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT OR IGNORE INTO post_files (post_id, file_id) VALUES (?1, ?2)",
-    )
-    .bind(post_id)
-    .bind(file_id)
-    .execute(pool)
-    .await?;
+    sqlx::query("INSERT OR IGNORE INTO post_files (post_id, file_id) VALUES (?1, ?2)")
+        .bind(post_id)
+        .bind(file_id)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 
@@ -504,7 +625,10 @@ pub async fn clear_post_files(pool: &SqlitePool, post_id: &str) -> Result<(), sq
     Ok(())
 }
 
-pub async fn get_post_files(pool: &SqlitePool, post_id: &str) -> Result<Vec<FileRecord>, sqlx::Error> {
+pub async fn get_post_files(
+    pool: &SqlitePool,
+    post_id: &str,
+) -> Result<Vec<FileRecord>, sqlx::Error> {
     let rows = sqlx::query_as::<_, (String, String, String, i64, String, String)>(
         r#"
         SELECT f.id, f.filename, f.mimetype, f.size, f.object_key, f.created_at
@@ -519,14 +643,16 @@ pub async fn get_post_files(pool: &SqlitePool, post_id: &str) -> Result<Vec<File
 
     Ok(rows
         .into_iter()
-        .map(|(id, filename, mimetype, size, object_key, created_at)| FileRecord {
-            id,
-            filename,
-            mimetype,
-            size,
-            object_key,
-            created_at,
-        })
+        .map(
+            |(id, filename, mimetype, size, object_key, created_at)| FileRecord {
+                id,
+                filename,
+                mimetype,
+                size,
+                object_key,
+                created_at,
+            },
+        )
         .collect())
 }
 
@@ -544,30 +670,35 @@ pub async fn get_orphan_files(pool: &SqlitePool) -> Result<Vec<FileRecord>, sqlx
 
     Ok(rows
         .into_iter()
-        .map(|(id, filename, mimetype, size, object_key, created_at)| FileRecord {
-            id,
-            filename,
-            mimetype,
-            size,
-            object_key,
-            created_at,
-        })
+        .map(
+            |(id, filename, mimetype, size, object_key, created_at)| FileRecord {
+                id,
+                filename,
+                mimetype,
+                size,
+                object_key,
+                created_at,
+            },
+        )
         .collect())
 }
 
 // ── API Keys ───────────────────────────────────────────────────
 
 pub async fn verify_api_key(pool: &SqlitePool, key_hash: &str) -> Result<bool, sqlx::Error> {
-    let row: (i64,) = sqlx::query_as(
-        "SELECT COUNT(*) FROM api_keys WHERE key_hash = ?1 AND enabled = 1",
-    )
-    .bind(key_hash)
-    .fetch_one(pool)
-    .await?;
+    let row: (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM api_keys WHERE key_hash = ?1 AND enabled = 1")
+            .bind(key_hash)
+            .fetch_one(pool)
+            .await?;
     Ok(row.0 > 0)
 }
 
-pub async fn seed_api_key(pool: &SqlitePool, key_hash: &str, name: &str) -> Result<(), sqlx::Error> {
+pub async fn seed_api_key(
+    pool: &SqlitePool,
+    key_hash: &str,
+    name: &str,
+) -> Result<(), sqlx::Error> {
     let id = uuid::Uuid::new_v4().to_string();
     let now = chrono::Utc::now().to_rfc3339();
     sqlx::query(
@@ -656,12 +787,15 @@ pub async fn get_static_site(
     .fetch_all(pool)
     .await?;
 
-    Ok(rows.into_iter().next().map(|(id, entry, created_at, expires_at)| StaticSite {
-        id,
-        entry,
-        created_at,
-        expires_at,
-    }))
+    Ok(rows
+        .into_iter()
+        .next()
+        .map(|(id, entry, created_at, expires_at)| StaticSite {
+            id,
+            entry,
+            created_at,
+            expires_at,
+        }))
 }
 
 pub async fn get_static_site_files(
@@ -677,13 +811,15 @@ pub async fn get_static_site_files(
 
     Ok(rows
         .into_iter()
-        .map(|(site_id, relative_path, object_key, size, mimetype)| StaticSiteFile {
-            site_id,
-            relative_path,
-            object_key,
-            size,
-            mimetype,
-        })
+        .map(
+            |(site_id, relative_path, object_key, size, mimetype)| StaticSiteFile {
+                site_id,
+                relative_path,
+                object_key,
+                size,
+                mimetype,
+            },
+        )
         .collect())
 }
 
@@ -737,6 +873,69 @@ mod tests {
         init_db(&pool).await.unwrap();
     }
 
+    #[sqlx::test]
+    async fn test_init_db_migrates_views_column() {
+        // Build an "old schema" posts table (no views column) with a seeded row,
+        // then let init_db probe and ALTER it into the current schema.
+        let pool = SqlitePoolOptions::new()
+            .max_connections(5)
+            .connect("sqlite::memory:")
+            .await
+            .expect("Failed to create in-memory SQLite pool");
+
+        sqlx::query(
+            r#"
+            CREATE TABLE posts (
+                id         TEXT PRIMARY KEY,
+                slug       TEXT NOT NULL UNIQUE,
+                title      TEXT NOT NULL,
+                content    TEXT NOT NULL,
+                excerpt    TEXT NOT NULL DEFAULT '',
+                status     TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published')),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let post = test_post("legacy-post");
+        sqlx::query(
+            "INSERT INTO posts (id, slug, title, content, excerpt, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )
+        .bind(&post.id)
+        .bind(&post.slug)
+        .bind(&post.title)
+        .bind(&post.content)
+        .bind(&post.excerpt)
+        .bind(&post.status)
+        .bind(&post.created_at)
+        .bind(&post.updated_at)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        // init_db runs the probe migration: it must detect the missing column and ALTER.
+        init_db(&pool).await.unwrap();
+
+        let cols: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('posts')")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert!(cols.contains(&"views".to_string()));
+
+        // Pre-existing rows get the DEFAULT 0.
+        assert_eq!(get_post_views(&pool, "legacy-post").await.unwrap(), Some(0));
+
+        // And incrementing works on migrated rows.
+        assert_eq!(
+            increment_post_views(&pool, "legacy-post").await.unwrap(),
+            Some(1)
+        );
+    }
+
     // ── create_post / get_post_by_slug ──────────────────────────────
 
     #[sqlx::test]
@@ -769,6 +968,51 @@ mod tests {
         let duplicate = test_post("same-slug");
         let result = create_post(&pool, &duplicate).await;
         assert!(result.is_err());
+    }
+
+    // ── post views ─────────────────────────────────────────────────
+
+    #[sqlx::test]
+    async fn test_increment_post_views() {
+        let pool = setup_pool().await;
+        create_post(&pool, &test_post("views-post")).await.unwrap();
+
+        assert_eq!(
+            increment_post_views(&pool, "views-post").await.unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            increment_post_views(&pool, "views-post").await.unwrap(),
+            Some(2)
+        );
+        assert_eq!(
+            increment_post_views(&pool, "views-post").await.unwrap(),
+            Some(3)
+        );
+
+        assert_eq!(get_post_views(&pool, "views-post").await.unwrap(), Some(3));
+    }
+
+    #[sqlx::test]
+    async fn test_post_views_none_for_draft_and_missing() {
+        let pool = setup_pool().await;
+        let mut draft = test_post("draft-post");
+        draft.status = "draft".to_string();
+        create_post(&pool, &draft).await.unwrap();
+
+        // Draft post: neither increment nor read returns a value.
+        assert_eq!(
+            increment_post_views(&pool, "draft-post").await.unwrap(),
+            None
+        );
+        assert_eq!(get_post_views(&pool, "draft-post").await.unwrap(), None);
+
+        // Nonexistent slug: also None.
+        assert_eq!(
+            increment_post_views(&pool, "missing-post").await.unwrap(),
+            None
+        );
+        assert_eq!(get_post_views(&pool, "missing-post").await.unwrap(), None);
     }
 
     // ── list_posts ──────────────────────────────────────────────────
@@ -829,10 +1073,7 @@ mod tests {
         updated.content = "# New content".to_string();
         update_post(&pool, &updated).await.unwrap();
 
-        let found = get_post_by_slug(&pool, "to-update")
-            .await
-            .unwrap()
-            .unwrap();
+        let found = get_post_by_slug(&pool, "to-update").await.unwrap().unwrap();
         assert_eq!(found.title, "Updated Title");
         assert_eq!(found.content, "# New content");
     }
@@ -876,7 +1117,9 @@ mod tests {
         let post = test_post("status-test");
         create_post(&pool, &post).await.unwrap();
 
-        set_post_status(&pool, "status-test", "draft").await.unwrap();
+        set_post_status(&pool, "status-test", "draft")
+            .await
+            .unwrap();
         let found = get_post_by_slug(&pool, "status-test")
             .await
             .unwrap()
@@ -896,9 +1139,7 @@ mod tests {
     #[sqlx::test]
     async fn test_set_post_status_not_found() {
         let pool = setup_pool().await;
-        let result = set_post_status(&pool, "ghost", "published")
-            .await
-            .unwrap();
+        let result = set_post_status(&pool, "ghost", "published").await.unwrap();
         assert!(!result);
     }
 
@@ -937,10 +1178,9 @@ mod tests {
         let post = test_post("tagged-post");
         create_post(&pool, &post).await.unwrap();
 
-        let tags =
-            set_post_tags(&pool, &post.id, &["Rust".to_string(), "Web".to_string()])
-                .await
-                .unwrap();
+        let tags = set_post_tags(&pool, &post.id, &["Rust".to_string(), "Web".to_string()])
+            .await
+            .unwrap();
         assert_eq!(tags.len(), 2);
 
         // Update: replace with different set
@@ -985,8 +1225,9 @@ mod tests {
             .await
             .unwrap();
 
-        let result =
-            get_posts_by_tag(&pool, "rust", "published", 1, 10).await.unwrap();
+        let result = get_posts_by_tag(&pool, "rust", "published", 1, 10)
+            .await
+            .unwrap();
         assert_eq!(result.items.len(), 2);
         assert_eq!(result.total, 2);
     }
@@ -999,6 +1240,103 @@ mod tests {
             .unwrap();
         assert_eq!(result.total, 0);
         assert!(result.items.is_empty());
+    }
+
+    // ── Feed / Sitemap queries ──────────────────────────────────────
+
+    #[sqlx::test]
+    async fn test_recent_published_posts_for_feed() {
+        let pool = setup_pool().await;
+
+        let mut draft = test_post("draft-post");
+        draft.status = "draft".to_string();
+        create_post(&pool, &draft).await.unwrap();
+
+        let post_a = test_post("published-a");
+        create_post(&pool, &post_a).await.unwrap();
+        set_post_tags(&pool, &post_a.id, &["Rust".to_string()])
+            .await
+            .unwrap();
+
+        // Small sleep so created_at ordering is deterministic
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+
+        let post_b = test_post("published-b");
+        create_post(&pool, &post_b).await.unwrap();
+        set_post_tags(&pool, &post_b.id, &["Rust".to_string(), "Go".to_string()])
+            .await
+            .unwrap();
+
+        let entries = recent_published_posts_for_feed(&pool, 20).await.unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].slug, "published-b");
+        assert_eq!(entries[1].slug, "published-a");
+        assert_eq!(entries[0].tags, vec!["Go", "Rust"]);
+        assert_eq!(entries[1].tags, vec!["Rust"]);
+    }
+
+    #[sqlx::test]
+    async fn test_recent_published_posts_for_feed_limit() {
+        let pool = setup_pool().await;
+        for i in 0..25 {
+            create_post(&pool, &test_post(&format!("post-{i:02}")))
+                .await
+                .unwrap();
+        }
+
+        let entries = recent_published_posts_for_feed(&pool, 20).await.unwrap();
+        assert_eq!(entries.len(), 20);
+        assert_eq!(entries[0].slug, "post-24");
+    }
+
+    #[sqlx::test]
+    async fn test_published_posts_for_sitemap() {
+        let pool = setup_pool().await;
+        let mut draft = test_post("draft-post");
+        draft.status = "draft".to_string();
+        create_post(&pool, &draft).await.unwrap();
+
+        let post = test_post("published-post");
+        create_post(&pool, &post).await.unwrap();
+
+        let rows = published_posts_for_sitemap(&pool).await.unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0, "published-post");
+        assert!(!rows[0].1.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn test_max_updated_at_published() {
+        let pool = setup_pool().await;
+        assert!(max_updated_at_published(&pool).await.unwrap().is_none());
+
+        let post = test_post("published-post");
+        create_post(&pool, &post).await.unwrap();
+        let max = max_updated_at_published(&pool).await.unwrap();
+        assert_eq!(max, Some(post.updated_at));
+    }
+
+    #[sqlx::test]
+    async fn test_sitemap_tags() {
+        let pool = setup_pool().await;
+
+        let post_a = test_post("tagged-a");
+        create_post(&pool, &post_a).await.unwrap();
+        set_post_tags(&pool, &post_a.id, &["Rust".to_string()])
+            .await
+            .unwrap();
+
+        let mut draft = test_post("draft-post");
+        draft.status = "draft".to_string();
+        create_post(&pool, &draft).await.unwrap();
+        set_post_tags(&pool, &draft.id, &["Go".to_string()])
+            .await
+            .unwrap();
+
+        let tags = sitemap_tags(&pool).await.unwrap();
+        assert_eq!(tags.len(), 1);
+        assert_eq!(tags[0].0, "rust");
+        assert_eq!(tags[0].1, post_a.updated_at);
     }
 
     // ── Files ───────────────────────────────────────────────────────

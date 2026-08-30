@@ -19,11 +19,17 @@ use crate::state::AppState;
 type HandlerResult = Result<Response, (StatusCode, Json<ApiError>)>;
 
 fn bad_request(message: impl Into<String>) -> (StatusCode, Json<ApiError>) {
-    (StatusCode::BAD_REQUEST, Json(ApiError::new("validation_error", message)))
+    (
+        StatusCode::BAD_REQUEST,
+        Json(ApiError::new("validation_error", message)),
+    )
 }
 
 fn not_found(message: impl Into<String>) -> (StatusCode, Json<ApiError>) {
-    (StatusCode::NOT_FOUND, Json(ApiError::new("not_found", message)))
+    (
+        StatusCode::NOT_FOUND,
+        Json(ApiError::new("not_found", message)),
+    )
 }
 
 fn internal_error(message: impl Into<String>) -> (StatusCode, Json<ApiError>) {
@@ -71,7 +77,8 @@ fn resolve_entry_level(paths: &[String]) -> Option<usize> {
         // exist at this level. Whether there is one shared directory or multiple
         // sibling directories, this level becomes the entry level; auto-detection
         // will report the accurate "no HTML file found at entry level" when needed.
-        let dirs_at_level: HashSet<&str> = parts.iter().filter_map(|p| p.get(level)).copied().collect();
+        let dirs_at_level: HashSet<&str> =
+            parts.iter().filter_map(|p| p.get(level)).copied().collect();
         if dirs_at_level.is_empty() {
             return None;
         }
@@ -108,7 +115,9 @@ fn validate_entry_param(
         )));
     }
     if entry == ".." || entry.starts_with("..") || entry.contains("..") {
-        return Err(bad_request(format!(r#"entry = "{entry}": invalid filename"#)));
+        return Err(bad_request(format!(
+            r#"entry = "{entry}": invalid filename"#
+        )));
     }
     if !is_html_filename(entry) {
         return Err(bad_request(format!(
@@ -119,12 +128,18 @@ fn validate_entry_param(
     let found = entry_files
         .iter()
         .find(|f| f.rel_path.eq_ignore_ascii_case(entry))
-        .ok_or_else(|| bad_request(format!(r#"entry = "{entry}": file not found at entry level"#)))?;
+        .ok_or_else(|| {
+            bad_request(format!(
+                r#"entry = "{entry}": file not found at entry level"#
+            ))
+        })?;
 
     Ok(found.rel_path.clone())
 }
 
-fn auto_detect_entry(entry_files: &[&ZipFileEntry]) -> Result<String, (StatusCode, Json<ApiError>)> {
+fn auto_detect_entry(
+    entry_files: &[&ZipFileEntry],
+) -> Result<String, (StatusCode, Json<ApiError>)> {
     let htmls: Vec<&ZipFileEntry> = entry_files
         .iter()
         .filter(|f| is_html_filename(&f.rel_path))
@@ -175,20 +190,16 @@ pub async fn upload_static_site_handler(
                 );
             }
             Some("retention_days") => {
-                retention_param = Some(
-                    field
-                        .text()
-                        .await
-                        .map_err(|e| {
-                            bad_request(format!("Failed to read retention_days field: {e}"))
-                        })?,
-                );
+                retention_param = Some(field.text().await.map_err(|e| {
+                    bad_request(format!("Failed to read retention_days field: {e}"))
+                })?);
             }
             _ => {}
         }
     }
 
-    let zip_bytes = zip_bytes.ok_or_else(|| bad_request("Missing required field: file".to_string()))?;
+    let zip_bytes =
+        zip_bytes.ok_or_else(|| bad_request("Missing required field: file".to_string()))?;
 
     let retention_days = match retention_param {
         Some(s) => {
@@ -286,7 +297,9 @@ pub async fn upload_static_site_handler(
     }
 
     if files.is_empty() {
-        return Err(bad_request("Empty zip archive: no file entries".to_string()));
+        return Err(bad_request(
+            "Empty zip archive: no file entries".to_string(),
+        ));
     }
 
     // Determine the entry level within the zip tree.
@@ -299,7 +312,8 @@ pub async fn upload_static_site_handler(
         f.rel_path = parts[prefix_len..].join("/");
     }
 
-    let entry_files: Vec<&ZipFileEntry> = files.iter().filter(|f| !f.rel_path.contains('/')).collect();
+    let entry_files: Vec<&ZipFileEntry> =
+        files.iter().filter(|f| !f.rel_path.contains('/')).collect();
 
     let entry_filename = match entry_param {
         Some(entry) => validate_entry_param(&entry, &entry_files)?,
@@ -346,7 +360,10 @@ pub async fn upload_static_site_handler(
     let url = if state.base_url.is_empty() {
         format!("/{}/{}/{}", cfg_prefix, site.id, entry_filename)
     } else {
-        format!("{}/{}/{}/{}", state.base_url, cfg_prefix, site.id, entry_filename)
+        format!(
+            "{}/{}/{}/{}",
+            state.base_url, cfg_prefix, site.id, entry_filename
+        )
     };
 
     Ok((
@@ -370,8 +387,7 @@ async fn serve_static_site(
     site_id_str: &str,
     path: Option<&str>,
 ) -> HandlerResult {
-    let _ = Uuid::parse_str(site_id_str)
-        .map_err(|_| not_found("Site not found".to_string()))?;
+    let _ = Uuid::parse_str(site_id_str).map_err(|_| not_found("Site not found".to_string()))?;
 
     let site = db::get_static_site(&state.db, site_id_str)
         .await
@@ -427,7 +443,9 @@ async fn serve_static_site(
         return Ok((StatusCode::GONE, headers, body.as_bytes().to_vec()).into_response());
     }
 
-    let relative_path = path.map(|p| p.to_string()).unwrap_or_else(|| site.entry.clone());
+    let relative_path = path
+        .map(|p| p.to_string())
+        .unwrap_or_else(|| site.entry.clone());
     let files = db::get_static_site_files(&state.db, site_id_str)
         .await
         .map_err(|e| {
@@ -454,7 +472,9 @@ async fn serve_static_site(
     );
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        "sandbox allow-scripts allow-forms allow-popups".parse().unwrap(),
+        "sandbox allow-scripts allow-forms allow-popups"
+            .parse()
+            .unwrap(),
     );
 
     Ok((headers, data).into_response())
@@ -481,8 +501,7 @@ pub async fn delete_static_site_handler(
     State(state): State<Arc<AppState>>,
     Path(site_id): Path<String>,
 ) -> HandlerResult {
-    let _ = Uuid::parse_str(&site_id)
-        .map_err(|_| not_found("Site not found".to_string()))?;
+    let _ = Uuid::parse_str(&site_id).map_err(|_| not_found("Site not found".to_string()))?;
 
     let files = db::get_static_site_files(&state.db, &site_id)
         .await

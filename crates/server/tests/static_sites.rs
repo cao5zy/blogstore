@@ -86,7 +86,12 @@ async fn test_upload_and_serve_static_site() {
     let asset_url = format!("{}/__static__files/{}/assets/style.css", base, id);
     let resp = client.get(&asset_url).send().await.unwrap();
     assert_eq!(resp.status(), 200);
-    let ct = resp.headers().get("content-type").unwrap().to_str().unwrap();
+    let ct = resp
+        .headers()
+        .get("content-type")
+        .unwrap()
+        .to_str()
+        .unwrap();
     assert!(ct.contains("css"));
 }
 
@@ -174,15 +179,39 @@ async fn test_no_html_and_invalid_entry() {
 
     // entry with slash
     let zip = make_zip(&[("index.html", b"<h1></h1>")]);
-    let resp = upload_zip(&client, &base, &ctx.api_key, zip.clone(), Some("sub/index.html"), None).await;
+    let resp = upload_zip(
+        &client,
+        &base,
+        &ctx.api_key,
+        zip.clone(),
+        Some("sub/index.html"),
+        None,
+    )
+    .await;
     assert_eq!(resp.status(), 400);
 
     // entry with ..
-    let resp = upload_zip(&client, &base, &ctx.api_key, zip.clone(), Some("../x.html"), None).await;
+    let resp = upload_zip(
+        &client,
+        &base,
+        &ctx.api_key,
+        zip.clone(),
+        Some("../x.html"),
+        None,
+    )
+    .await;
     assert_eq!(resp.status(), 400);
 
     // missing entry file
-    let resp = upload_zip(&client, &base, &ctx.api_key, zip.clone(), Some("missing.html"), None).await;
+    let resp = upload_zip(
+        &client,
+        &base,
+        &ctx.api_key,
+        zip.clone(),
+        Some("missing.html"),
+        None,
+    )
+    .await;
     assert_eq!(resp.status(), 400);
 
     // non-html entry
@@ -201,7 +230,15 @@ async fn test_retention_days_validation() {
     assert_eq!(resp.status(), 400);
 
     // Below the 1-minute lower bound (~8.6 seconds) is invalid
-    let resp = upload_zip(&client, &base, &ctx.api_key, zip.clone(), None, Some("0.0001")).await;
+    let resp = upload_zip(
+        &client,
+        &base,
+        &ctx.api_key,
+        zip.clone(),
+        None,
+        Some("0.0001"),
+    )
+    .await;
     assert_eq!(resp.status(), 400);
 
     let resp = upload_zip(&client, &base, &ctx.api_key, zip.clone(), None, Some("500")).await;
@@ -282,7 +319,9 @@ async fn test_expired_site_returns_gone_and_cleans_storage() {
     let body: serde_json::Value = resp.json().await.unwrap();
     let id = body["id"].as_str().unwrap();
 
-    let files = blogstore_core::db::get_static_site_files(&ctx.pool, id).await.unwrap();
+    let files = blogstore_core::db::get_static_site_files(&ctx.pool, id)
+        .await
+        .unwrap();
     assert!(!files.is_empty());
     for f in &files {
         assert!(ctx.storage.contains(&f.object_key));
@@ -326,7 +365,11 @@ async fn test_unknown_or_malformed_site_id() {
     let client = reqwest::Client::new();
 
     let resp = client
-        .get(format!("{}/__static__files/{}/index.html", base, uuid::Uuid::new_v4()))
+        .get(format!(
+            "{}/__static__files/{}/index.html",
+            base,
+            uuid::Uuid::new_v4()
+        ))
         .send()
         .await
         .unwrap();
@@ -357,7 +400,9 @@ async fn test_delete_static_site() {
         .as_str()
         .unwrap()
         .to_string();
-    let files = blogstore_core::db::get_static_site_files(&ctx.pool, &id).await.unwrap();
+    let files = blogstore_core::db::get_static_site_files(&ctx.pool, &id)
+        .await
+        .unwrap();
 
     // Without auth -> 401
     let resp = client
@@ -369,7 +414,11 @@ async fn test_delete_static_site() {
 
     // Unknown id -> 404
     let resp = client
-        .delete(format!("{}/api/static-sites/{}", base, uuid::Uuid::new_v4()))
+        .delete(format!(
+            "{}/api/static-sites/{}",
+            base,
+            uuid::Uuid::new_v4()
+        ))
         .header("Authorization", format!("Bearer {}", ctx.api_key))
         .send()
         .await
@@ -409,8 +458,7 @@ async fn test_upload_static_site_requires_auth() {
     let resp = client
         .post(format!("{}/api/static-sites", base))
         .multipart(
-            multipart::Form::new()
-                .part("file", multipart::Part::bytes(zip).file_name("site.zip")),
+            multipart::Form::new().part("file", multipart::Part::bytes(zip).file_name("site.zip")),
         )
         .send()
         .await
@@ -488,10 +536,7 @@ async fn test_serve_file_with_percent_encoded_path() {
     let id = body["id"].as_str().unwrap();
 
     let resp = client
-        .get(format!(
-            "{}/__static__files/{}/my%20image.png",
-            base, id
-        ))
+        .get(format!("{}/__static__files/{}/my%20image.png", base, id))
         .send()
         .await
         .unwrap();
@@ -501,10 +546,7 @@ async fn test_serve_file_with_percent_encoded_path() {
     // Literal "%2E" in filename must be requested as "%252E"; double-decoding would turn it
     // into "100.done.html" and 404.
     let resp = client
-        .get(format!(
-            "{}/__static__files/{}/100%252Edone.html",
-            base, id
-        ))
+        .get(format!("{}/__static__files/{}/100%252Edone.html", base, id))
         .send()
         .await
         .unwrap();
@@ -526,7 +568,11 @@ async fn test_multi_sibling_directories_no_html_at_entry_level() {
     let resp = upload_zip(&client, &base, &ctx.api_key, zip, None, None).await;
     assert_eq!(resp.status(), 400);
     let text = resp.text().await.unwrap();
-    assert!(text.contains("no HTML file found at entry level"), "unexpected error: {}", text);
+    assert!(
+        text.contains("no HTML file found at entry level"),
+        "unexpected error: {}",
+        text
+    );
 }
 
 #[tokio::test]

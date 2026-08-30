@@ -29,13 +29,21 @@ async fn save_post_relations(
 ) -> Result<(), (StatusCode, Json<ApiError>)> {
     if !tags.is_empty() {
         db::set_post_tags(db, post_id, tags).await.map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
         })?;
     }
     for file_id in file_ids {
-        db::link_post_file(db, post_id, file_id).await.map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-        })?;
+        db::link_post_file(db, post_id, file_id)
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(ApiError::new("internal_error", &e.to_string())),
+                )
+            })?;
     }
     Ok(())
 }
@@ -59,21 +67,41 @@ pub async fn create_post_handler(
     let (fm, body) = parse_frontmatter(&payload.content);
 
     let title = payload.title.or(fm.title).ok_or_else(|| {
-        (StatusCode::BAD_REQUEST, Json(ApiError::new("validation_error", "Missing title")))
+        (
+            StatusCode::BAD_REQUEST,
+            Json(ApiError::new("validation_error", "Missing title")),
+        )
     })?;
 
-    let slug = payload.slug.or(fm.slug).or_else(|| {
-        fm.aliases.and_then(|a| a.into_iter().next())
-    }).unwrap_or_else(|| slugify(&title));
+    let slug = payload
+        .slug
+        .or(fm.slug)
+        .or_else(|| fm.aliases.and_then(|a| a.into_iter().next()))
+        .unwrap_or_else(|| slugify(&title));
 
     // Check slug uniqueness
-    if db::post_exists_by_slug(&state.db, &slug).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-    })? {
-        return Err((StatusCode::CONFLICT, Json(ApiError::new("conflict", format!("Post with slug '{slug}' already exists")))));
+    if db::post_exists_by_slug(&state.db, &slug)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
+        })?
+    {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(ApiError::new(
+                "conflict",
+                format!("Post with slug '{slug}' already exists"),
+            )),
+        ));
     }
 
-    let excerpt = payload.excerpt.or(fm.excerpt).unwrap_or_else(|| generate_excerpt(&body, 150));
+    let excerpt = payload
+        .excerpt
+        .or(fm.excerpt)
+        .unwrap_or_else(|| generate_excerpt(&body, 150));
     let tags = payload.tags.or(fm.tags).unwrap_or_default();
     let is_draft = payload.draft.or(fm.draft).unwrap_or(false);
     let status = if is_draft { "draft" } else { "published" };
@@ -90,7 +118,10 @@ pub async fn create_post_handler(
     };
 
     db::create_post(&state.db, &post).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiError::new("internal_error", &e.to_string())),
+        )
     })?;
 
     save_post_relations(&state.db, &post_id, &tags, &payload.file_ids).await?;
@@ -116,10 +147,16 @@ pub async fn update_post_handler(
     let existing = db::get_post_by_slug(&state.db, &slug)
         .await
         .map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
         })?
         .ok_or_else(|| {
-            (StatusCode::NOT_FOUND, Json(ApiError::new("not_found", "Post not found")))
+            (
+                StatusCode::NOT_FOUND,
+                Json(ApiError::new("not_found", "Post not found")),
+            )
         })?;
 
     let now = Utc::now().to_rfc3339();
@@ -131,7 +168,10 @@ pub async fn update_post_handler(
     };
 
     let title = payload.title.or(fm.title).unwrap_or(existing.title);
-    let excerpt = payload.excerpt.or(fm.excerpt).unwrap_or_else(|| generate_excerpt(&body, 150));
+    let excerpt = payload
+        .excerpt
+        .or(fm.excerpt)
+        .unwrap_or_else(|| generate_excerpt(&body, 150));
     let status = match payload.draft.or(fm.draft) {
         Some(true) => "draft",
         Some(false) => "published",
@@ -150,7 +190,10 @@ pub async fn update_post_handler(
     };
 
     db::update_post(&state.db, &updated).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiError::new("internal_error", &e.to_string())),
+        )
     })?;
 
     // Update tags if provided
@@ -158,9 +201,14 @@ pub async fn update_post_handler(
 
     // Clear and re-link files if new file_ids provided
     if !payload.file_ids.is_empty() {
-        db::clear_post_files(&state.db, &updated.id).await.map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-        })?;
+        db::clear_post_files(&state.db, &updated.id)
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(ApiError::new("internal_error", &e.to_string())),
+                )
+            })?;
     }
 
     save_post_relations(&state.db, &updated.id, &tags, &payload.file_ids).await?;
@@ -180,11 +228,17 @@ pub async fn delete_post_handler(
     Path(slug): Path<String>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
     let deleted = db::delete_post(&state.db, &slug).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiError::new("internal_error", &e.to_string())),
+        )
     })?;
 
     if !deleted {
-        return Err((StatusCode::NOT_FOUND, Json(ApiError::new("not_found", "Post not found"))));
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(ApiError::new("not_found", "Post not found")),
+        ));
     }
 
     invalidate_cache(&state);
@@ -198,13 +252,25 @@ pub async fn publish_post_handler(
     Path(slug): Path<String>,
     Json(payload): Json<PublishPayload>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    let status = if payload.publish { "published" } else { "draft" };
-    let updated = db::set_post_status(&state.db, &slug, status).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-    })?;
+    let status = if payload.publish {
+        "published"
+    } else {
+        "draft"
+    };
+    let updated = db::set_post_status(&state.db, &slug, status)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
+        })?;
 
     if !updated {
-        return Err((StatusCode::NOT_FOUND, Json(ApiError::new("not_found", "Post not found"))));
+        return Err((
+            StatusCode::NOT_FOUND,
+            Json(ApiError::new("not_found", "Post not found")),
+        ));
     }
 
     invalidate_cache(&state);
@@ -220,23 +286,39 @@ pub async fn get_post_handler(
     let post = db::get_post_by_slug(&state.db, &slug)
         .await
         .map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
         })?
         .ok_or_else(|| {
-            (StatusCode::NOT_FOUND, Json(ApiError::new("not_found", "Post not found")))
+            (
+                StatusCode::NOT_FOUND,
+                Json(ApiError::new("not_found", "Post not found")),
+            )
         })?;
 
     let tags = db::get_post_tags_by_slug(&state.db, &slug)
         .await
         .map_err(|e| {
-            (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
         })?;
 
     // Render markdown to HTML for display
     let content_html = blogstore_core::rendering::render_markdown(&post.content);
     let base_url = &state.base_url;
-    let content_html = content_html
-        .replace("/api/files/", &format!("{}/api/files/", base_url));
+    let content_html = content_html.replace("/api/files/", &format!("{}/api/files/", base_url));
+
+    // Read-only views: the management/API channel must never count a visit.
+    // The post is known to exist (checked above), so any None/Err degrades to 0.
+    let views = db::get_post_views(&state.db, &slug)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(0);
 
     let detail = PostDetail {
         slug: post.slug,
@@ -246,6 +328,7 @@ pub async fn get_post_handler(
         excerpt: post.excerpt,
         status: post.status,
         tags,
+        views,
         created_at: post.created_at,
         updated_at: post.updated_at,
     };
@@ -267,9 +350,14 @@ pub async fn list_posts_handler(
         params.status.as_deref().unwrap_or("published")
     };
 
-    let result = db::list_posts(&state.db, status, page, per_page).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-    })?;
+    let result = db::list_posts(&state.db, status, page, per_page)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
+        })?;
 
     Ok(Json(result))
 }
@@ -286,7 +374,10 @@ pub async fn upload_file_handler(
 
     // Upload to storage
     let data = base64_to_bytes(&payload.data).map_err(|_| {
-        (StatusCode::BAD_REQUEST, Json(ApiError::new("validation_error", "Invalid base64 data")))
+        (
+            StatusCode::BAD_REQUEST,
+            Json(ApiError::new("validation_error", "Invalid base64 data")),
+        )
     })?;
 
     let mimetype = payload.mimetype.clone().unwrap_or_else(|| {
@@ -295,9 +386,16 @@ pub async fn upload_file_handler(
             .to_string()
     });
 
-    state.storage.put(&object_key, &data, &mimetype).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("storage_error", &e.to_string())))
-    })?;
+    state
+        .storage
+        .put(&object_key, &data, &mimetype)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("storage_error", &e.to_string())),
+            )
+        })?;
 
     let file_record = FileRecord {
         id: file_id.clone(),
@@ -308,9 +406,14 @@ pub async fn upload_file_handler(
         created_at: now,
     };
 
-    db::create_file(&state.db, &file_record).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-    })?;
+    db::create_file(&state.db, &file_record)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
+        })?;
 
     // Build the public URL
     let file_url = if state.base_url.is_empty() {
@@ -332,20 +435,36 @@ pub async fn delete_file_handler(
     State(state): State<Arc<AppState>>,
     Path(file_id): Path<String>,
 ) -> Result<impl IntoResponse, (StatusCode, Json<ApiError>)> {
-    let file = db::get_file(&state.db, &file_id).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-    })?
-    .ok_or_else(|| {
-        (StatusCode::NOT_FOUND, Json(ApiError::new("not_found", "File not found")))
-    })?;
+    let file = db::get_file(&state.db, &file_id)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
+        })?
+        .ok_or_else(|| {
+            (
+                StatusCode::NOT_FOUND,
+                Json(ApiError::new("not_found", "File not found")),
+            )
+        })?;
 
     state.storage.delete(&file.object_key).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("storage_error", &e.to_string())))
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiError::new("storage_error", &e.to_string())),
+        )
     })?;
 
-    db::delete_file_record(&state.db, &file_id).await.map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiError::new("internal_error", &e.to_string())))
-    })?;
+    db::delete_file_record(&state.db, &file_id)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiError::new("internal_error", &e.to_string())),
+            )
+        })?;
 
     Ok(Json(serde_json::json!({"deleted": true})))
 }
